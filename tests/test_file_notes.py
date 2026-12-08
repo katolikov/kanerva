@@ -215,3 +215,39 @@ def test_a_file_most_notes_name_says_nothing(store):
     remember("src/rare.cc hides a retry loop.")
     assert touch("src/core.cc") == ""
     assert "retry loop" in touch("src/rare.cc")
+
+
+@pytest.mark.parametrize(
+    "command",
+    ["cat tox.ini", "pip install pytest", "git commit -m 'fix jest config'", "grep -r pytest .", "echo make test", "which tox", "go run test", "vim pytest.ini"],
+)
+def test_a_command_that_only_names_a_test_tool_is_no_test_run(store, command):
+    shell(command)
+    assert stored() == []
+
+
+@pytest.mark.parametrize(
+    "command,tool",
+    [
+        ("cd pkg && npm test", "npm"),
+        ("uv run --with pytest-xdist pytest -n 4", "pytest"),
+        (".venv/bin/pytest -q", "pytest"),
+        ("CI=1 npm run test:unit -- --watch=false", "npm"),
+        ("(cd pkg; yarn test)", "yarn"),
+        ("cargo +nightly test --all", "cargo"),
+        ("make -C build -j8 check", "make"),
+        ("git status\nnpx vitest run", "vitest"),
+    ],
+)
+def test_a_test_run_is_kept_under_its_tool(store, command, tool):
+    shell(command)
+    memory = Memory(db_path())
+    rows = [(r["text"], r["key"]) for r in memory.db.execute("SELECT text, key FROM items")]
+    memory.close()
+    assert rows == [(f"Test command: {command}", f"cmd:test:{tool}")]
+
+
+def test_test_runs_in_two_folders_do_not_replace_each_other(store):
+    shell("cd api && pytest -q")
+    shell("cd web && npm test")
+    assert stored() == ["Test command: cd api && pytest -q", "Test command: cd web && npm test"]

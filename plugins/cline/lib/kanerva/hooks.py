@@ -18,11 +18,20 @@ from .learning import Tuning, learning_on, tuning
 from .memory import Memory, open_store
 from .paths import project_root, project_scope
 
-SESSION_BUDGET = int(os.environ.get("KANERVA_SESSION_BUDGET", "400"))
-PROMPT_BUDGET = int(os.environ.get("KANERVA_PROMPT_BUDGET", "600"))
-MIN_WEIGHT = float(os.environ.get("KANERVA_MIN_WEIGHT", "0.02"))
+
+def _setting(name: str, default: float, kind: type = int):
+    """A number from the environment. One that does not read as a number must not cost a session its memory, so the default stands."""
+    try:
+        return kind(os.environ.get(name) or default)
+    except ValueError:
+        return kind(default)
+
+
+SESSION_BUDGET = _setting("KANERVA_SESSION_BUDGET", 400)
+PROMPT_BUDGET = _setting("KANERVA_PROMPT_BUDGET", 600)
+MIN_WEIGHT = _setting("KANERVA_MIN_WEIGHT", 0.02, float)
 GATE = os.environ.get("KANERVA_GATE", "1") != "0"  # say nothing when the store looks unable to answer the prompt
-FILE_BUDGET = int(os.environ.get("KANERVA_FILE_BUDGET", "150"))  # tokens of notes when a session first touches a file
+FILE_BUDGET = _setting("KANERVA_FILE_BUDGET", 150)  # tokens of notes when a session first touches a file
 FILE_SESSION_BUDGET = 8 * FILE_BUDGET
 REEMBED_AT_START = 32
 # "auto" probes from the start and starts lift once the shadow check of kanerva.learning allows it. "1" forces lift, "shadow" records
@@ -31,6 +40,7 @@ LEARN = os.environ.get("KANERVA_LEARN", "auto")
 CONSOLIDATE_ON_COMPACT = os.environ.get("KANERVA_CONSOLIDATE") == "1"
 WRAPUP = os.environ.get("KANERVA_WRAPUP") != "0"
 MAX_CONTEXT_CHARS = 9500  # Claude Code truncates injected strings at 10,000 characters
+PROMPT_HEADER = "Possibly relevant notes from earlier sessions:"
 
 WRAPUP_EDITS = 3  # below this, with no test run and few commands, a session counts as trivial
 WRAPUP_COMMANDS = 12
@@ -70,13 +80,22 @@ CREATE TABLE IF NOT EXISTS session_work (
 );
 """
 
+# A test tool where the shell reads a command, after variables and after programs that run another one. A tool that a command
+# only names, as `cat tox.ini` and `pip install pytest` do, is no test run. Each group holds the tool of one way to call it.
 _TEST_COMMAND = re.compile(
-    r"\b(pytest|npm (run )?test|pnpm test|yarn test|cargo test|go test|make (test|check)|ninja (test|check)|ctest|meson test|"
-    r"bazel test|tox|vitest|jest)\b|--target (test|check)\b"
+    r"(?:^|[;&|(\n]\s*)"
+    r"(?:(?:\w+=\S+|(?:sudo|time|env|exec|command|xvfb-run|uv run|uvx|poetry run|pdm run|hatch run|pipenv run|pixi run|rye run|npx|bunx"
+    r"|yarn(?: run| exec| dlx)?|pnpm(?: run| exec| dlx)?|npm (?:run|exec)|python[\d.]* -m|py -m)(?: -\S+(?: [^-\s;&|]\S*)?)*)\s+)*"
+    r"(?:\S*/)?(?:"
+    r"(pytest|py\.test|unittest|tox|nox|vitest|jest|ctest|rspec|phpunit)(?=[\s;&|)]|$)"
+    r"|(npm|pnpm|yarn|bun)(?: run)? test(?::[\w:.-]+)?(?=[\s;&|)]|$)"
+    r"|(cargo|go|meson|bazel|deno|swift|dotnet|mix)(?: [-+]\S+)* test(?=[\s;&|)]|$)"
+    r"|(make|gmake|ninja|mvn|gradle|gradlew|rake)(?: [^\s;&|]+)*? (?:test|check)(?=[\s;&|)]|$)"
+    r"|(cmake)(?: [^\s;&|]+)* --target (?:test|check)(?=[\s;&|)]|$))"
 )
 _PATCH_FILE = re.compile(r"^\*\*\* (?:Add|Update) File: (.+)$", re.M)
 _NOT_RUN = re.compile(r"command not found|No module named")
-_BUILD_COMMAND = re.compile(r"(?:^|[;&|(]\s*)(?:\w+=\S+\s+)*(cmake|ninja|make|meson|bazel|xcodebuild|msbuild|gcc|g\+\+|clang\+\+|clang)(?=\s|$)")
+_BUILD_COMMAND = re.compile(r"(?:^|[;&|(]\s*)(?:\w+=\S+\s+)*(cmake|ninja|make|meson|bazel|xcodebuild|msbuild|gcc|g\+\+|clang\+\+|clang)(?=[\s;&|)]|$)")
 _BUILD_FAILED = re.compile(r"\berror:|\bError \d+|\bFAILED\b|CMake Error")
 
 EDIT_TOOLS = {
@@ -140,17 +159,23 @@ def headless() -> bool:
     return os.environ.get("CLAUDE_CODE_ENTRYPOINT", "").startswith("sdk") and os.environ.get("KANERVA_WRAPUP") != "1"
 
 
+def drop_old_sessions(mem: Memory) -> None:
+    """Forget sessions that ended long ago, with the prompts that brought them notes: no verdict can reach those any more."""
+    old = time.time() - WRAPUP_KEEP_DAYS * 86400
+    mem.db.execute("DELETE FROM session_work WHERE at < ?", (old,))
+    mem.db.execute("DELETE FROM session_files WHERE at < ?", (old,))
+    mem.db.execute("DELETE FROM session_retrievals WHERE retrieval_id IN (SELECT id FROM retrievals WHERE at < ?)", (old,))
+    mem.db.execute("DELETE FROM session_credits WHERE at < ?", (old,))
+    mem.db.execute("DELETE FROM retrievals WHERE at < ?", (old,))
+
+
 def wrapup_request(mem: Memory, session: str, payload: dict) -> str:
     """The text that asks the host agent for an outcome note, or "" when this stop should stay quiet.
 
     Only the agent knows what was tried and why, so the note goes through its own ``memory_remember`` call and meets
     the same secret filter and ranking as any other note. Asking restarts the count, so one stop cannot ask twice.
     """
-    old = time.time() - WRAPUP_KEEP_DAYS * 86400
-    mem.db.execute("DELETE FROM session_work WHERE at < ?", (old,))
-    mem.db.execute("DELETE FROM session_files WHERE at < ?", (old,))
-    mem.db.execute("DELETE FROM session_retrievals WHERE retrieval_id IN (SELECT id FROM retrievals WHERE at < ?)", (old,))
-    mem.db.execute("DELETE FROM session_credits WHERE at < ?", (old,))
+    drop_old_sessions(mem)
     unfinished = payload.get("stop_hook_active") or payload.get("background_tasks")
     if not WRAPUP or headless() or unfinished or payload.get("status", "completed") != "completed":
         return ""
@@ -274,13 +299,11 @@ def on_tool(mem: Memory, session: str, scope: str, tool: str, tool_input: dict, 
     elif tool in SHELL_TOOLS:
         command = str(tool_input.get("command") or tool_input.get("CommandLine") or "")
         output = str(response)
-        is_test = bool(_TEST_COMMAND.search(command)) and not _NOT_RUN.search(output)
-        _count_work(mem, session, commands=1, tests=int(is_test))
-        if is_test:
-            mem.write(
-                f"Test command: {command}", scope=scope, kind="semantic",
-                key=f"cmd:test:{command.split()[0]}", source={"session": session},
-            )
+        test = None if _NOT_RUN.search(output) else _TEST_COMMAND.search(command)
+        _count_work(mem, session, commands=1, tests=int(test is not None))
+        if test:
+            runner = next(name for name in test.groups() if name)  # the tool and not the first word, which is often `cd`
+            mem.write(f"Test command: {command}", scope=scope, kind="semantic", key=f"cmd:test:{runner}", source={"session": session})
         elif (build := _BUILD_COMMAND.search(command)) and not _NOT_RUN.search(output) and not _BUILD_FAILED.search(output):
             mem.write(f"Build command: {command}", scope=scope, kind="semantic", key=f"cmd:build:{build.group(1)}", source={"session": session})
     elif tool.endswith("memory_remember"):
@@ -313,7 +336,7 @@ def handle(event: str, payload: dict) -> str:
             prompt = str(payload.get("prompt", ""))
             if len(prompt.strip()) < 8 or prompt.lstrip().startswith("/"):
                 return ""
-            return _inject(mem, session, prompt, scope, PROMPT_BUDGET, "Possibly relevant notes from earlier sessions:", GATE)
+            return _inject(mem, session, prompt, scope, PROMPT_BUDGET, PROMPT_HEADER, GATE)
         if event == "tool":
             tool, tool_input = str(payload.get("tool_name", "")), payload.get("tool_input") or {}
             on_tool(mem, session, scope, tool, tool_input, payload.get("tool_response"), payload.get("cwd"))
