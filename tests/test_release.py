@@ -124,3 +124,61 @@ def test_cli_keeps_the_project_scope_and_export_path(tmp_path):
     assert "fridays" in run_script(tmp_path, "search", "when do we deploy").stdout
     assert run_script(tmp_path, "export", "memory.md").returncode == 0
     assert "fridays" in (tmp_path / "memory.md").read_text()
+
+
+FAKE_UV = """#!/bin/sh
+# Stands in for uv: notes each call, fails offline when told to, and otherwise runs the Python that runs the tests.
+printf '%s\\n' "$*" >> "$UV_CALLS"
+case " $* " in *" --offline "*) [ -z "$UV_OFFLINE_FAILS" ] || { echo "error: nothing is cached" >&2; exit 2; } ;; esac
+while [ "$1" != python ]; do shift; done
+shift
+exec "$UV_PYTHON" "$@"
+"""
+
+
+def run_with_uv(tmp_path, *args, offline_fails=False, stdin=""):
+    (tmp_path / "bin").mkdir(exist_ok=True)
+    (tmp_path / "tmp").mkdir(exist_ok=True)
+    (tmp_path / "bin" / "uv").write_text(FAKE_UV)
+    (tmp_path / "bin" / "uv").chmod(0o755)
+    env = {
+        **os.environ, "KANERVA_HOME": str(tmp_path / "home"), "PATH": f"{tmp_path / 'bin'}{os.pathsep}{os.environ['PATH']}",
+        "TMPDIR": str(tmp_path / "tmp"), "UV_CALLS": str(tmp_path / "calls"), "UV_PYTHON": sys.executable,
+        "UV_OFFLINE_FAILS": "1" if offline_fails else "",
+    }
+    env.pop("KANERVA_PROJECT_DIR", None)
+    (tmp_path / "calls").write_text("")
+    script = ROOT / "plugins" / "claude-code" / "scripts" / "run.sh"
+    done = subprocess.run(["sh", str(script), *args], cwd=tmp_path, env=env, input=stdin, capture_output=True, text=True, timeout=120)
+    calls = (tmp_path / "calls").read_text().splitlines()
+    assert list((tmp_path / "tmp").iterdir()) == []
+    return done, calls
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX shell")
+def test_a_command_that_fails_is_not_run_a_second_time(tmp_path):
+    done, calls = run_with_uv(tmp_path, "show", "not-a-number")
+    assert done.returncode == 2 and "invalid int value" in done.stderr
+    assert len(calls) == 1 and "--offline" in calls[0]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX shell")
+def test_a_command_that_works_offline_runs_once_and_keeps_its_output(tmp_path):
+    done, calls = run_with_uv(tmp_path, "add", "we deploy on fridays")
+    assert done.returncode == 0 and done.stdout.strip() == "1" and len(calls) == 1
+    done, calls = run_with_uv(tmp_path, "search", "when do we deploy")
+    assert "fridays" in done.stdout and len(calls) == 1
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX shell")
+def test_a_launch_that_cannot_start_offline_is_tried_with_the_network(tmp_path):
+    done, calls = run_with_uv(tmp_path, "add", "we deploy on fridays", offline_fails=True)
+    assert done.returncode == 0 and done.stdout.strip() == "1"
+    assert ["--offline" in call for call in calls] == [True, False]
+    assert "nothing is cached" not in done.stderr
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX shell")
+def test_a_hook_that_cannot_start_stays_quiet(tmp_path):
+    done, calls = run_with_uv(tmp_path, "hook", offline_fails=True, stdin="not json")
+    assert done.returncode == 0 and done.stdout == "" and done.stderr == "" and len(calls) == 2

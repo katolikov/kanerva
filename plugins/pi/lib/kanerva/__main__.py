@@ -3,10 +3,17 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 
 
 def main() -> int:
+    marker = os.environ.pop("KANERVA_STARTING", None)  # the launcher's proof that Python started, which it looks for after a failure
+    if marker:
+        try:
+            os.unlink(marker)
+        except OSError:
+            pass
     argv = sys.argv[1:]
     if argv[:1] == ["hook"]:
         from .hooks import main as hook_main
