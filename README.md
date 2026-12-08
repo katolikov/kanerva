@@ -97,7 +97,26 @@ uv tool install 'kanerva[onnx] @ git+https://github.com/katolikov/kanerva'
   <img src="docs/assets/terminal.png" alt="Kanerva in the terminal: a changed fact supersedes the old one and a token is redacted" width="82%">
 </p>
 
-There is no notes file to maintain, and everything stays readable and editable with `kanerva list`, `kanerva show <id>`, `kanerva edit <id> "..."`, `kanerva forget <id>` and `kanerva export memory.md`.
+There is no notes file to maintain, and everything stays readable and editable with `kanerva list`, `kanerva show <id>`, `kanerva edit <id> "..."`, `kanerva forget <id>` and `kanerva export memory.md`. `kanerva restore <id>` brings a forgotten note back, and `kanerva forget <id> --hard` removes one for good, with its earlier texts.
+
+### When it stays quiet
+
+Two commands say what memory is doing, and neither changes anything:
+
+```bash
+kanerva doctor                              # the store, this project's notes, the search in use, and anything that is set up wrong
+kanerva explain "how do I run the tests?"   # what this prompt would bring here: the gate's decision, and each candidate's weight
+```
+
+### Bring notes along
+
+```bash
+kanerva import notes.md                     # each bullet of a Markdown list becomes a note of this project
+kanerva --all export backup.json --json     # every note with its date, key and scope
+kanerva import backup.json                  # on another machine: project notes go to the project you are in, global ones stay global
+```
+
+A note that is already there is not added twice, and secrets are redacted on the way in.
 
 ## How it works
 
@@ -105,7 +124,7 @@ There is no notes file to maintain, and everything stays readable and editable w
   <img src="docs/assets/how-it-works.png" alt="How Kanerva captures notes and selects context" width="100%">
 </p>
 
-Search engines find text that looks like your query. Kanerva also asks what is worth paying for: a small gradient-boosted model estimates how likely each candidate is to be needed, and selection packs the most expected value into your token budget. Search runs on words and on MiniLM vectors, and the model ships as a JSON file, so there is no training on your side. Each project gets its own memory, and a `global` scope is shared across projects.
+Search engines find text that looks like your query. Kanerva also asks what is worth paying for: a small gradient-boosted model estimates how likely each candidate is to be needed, and selection packs the most expected value into your token budget. Search runs on words and on MiniLM vectors, and the model ships as a JSON file, so there is no training on your side. Each project gets its own memory, and a `global` scope is shared across projects. A project is a git repository, so working trees added with `git worktree` share the memory of the repository they came from.
 
 - **Changed facts.** A note with a key closes the older note with that key. Without a key, a newer near-twin replaces an older fact if it covers your question at least as well, and your agent fixes what the rule cannot tell.
 - **The gate.** A small model looks at the result list and decides whether the store can answer this prompt at all. If not, the prompt gets no notes.
@@ -181,11 +200,13 @@ Only your agent knows what it tried and why, so when a session has done real wor
 ```python
 from kanerva import Memory
 
-memory = Memory("memory.sqlite")
-memory.write("The API timeout is 30 seconds", key="config:timeout")
-memory.write("The API timeout is 60 seconds", key="config:timeout")  # supersedes the old value, keeps history
-print(memory.retrieve("what is the API timeout?", budget=200).render())
+with Memory("memory.sqlite") as memory:
+    memory.write("The API timeout is 30 seconds", key="config:timeout")
+    memory.write("The API timeout is 60 seconds", key="config:timeout")  # supersedes the old value, keeps history
+    print(memory.retrieve("what is the API timeout?", budget=200).render())
 ```
+
+Writes are saved when the block ends, or when you call `memory.commit()`.
 
 For the best recall at small budgets, pass `reranker=CrossEncoderReranker()` with the `transformers` extra. It costs one local model call per query.
 
