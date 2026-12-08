@@ -14,7 +14,8 @@ from .memory import Memory, open_store
 from .paths import project_scope
 from .text import content_terms
 
-PROTOCOL_VERSION = "2025-06-18"
+PROTOCOL_VERSIONS = ("2025-06-18", "2025-03-26", "2024-11-05")  # newest first; the tools are the same under each
+PROTOCOL_VERSION = PROTOCOL_VERSIONS[0]
 SHORT_NOTE_CHARS = 160  # of a similar note, which the agent pays for on each write
 _SENTENCE = re.compile(r"(?<=[.!?])\s+")
 
@@ -71,8 +72,8 @@ TOOLS: dict[str, dict] = {
     },
     "memory_forget": {
         "description": (
-            "Archive a memory id, or delete it permanently with `hard`. With `replaced_by`, the id of a newer note, "
-            "it is kept as history instead, and `hard` is ignored."
+            "Archive a memory id, which memory_restore undoes, or delete it permanently with `hard`. With `replaced_by`, "
+            "the id of a newer note, it is kept as history instead, and `hard` is ignored."
         ),
         "inputSchema": {
             "type": "object",
@@ -83,6 +84,10 @@ TOOLS: dict[str, dict] = {
             },
             "required": ["id"],
         },
+    },
+    "memory_restore": {
+        "description": "Bring back a memory id that memory_forget archived.",
+        "inputSchema": {"type": "object", "properties": {"id": {"type": "integer"}}, "required": ["id"]},
     },
     "memory_maintain": {
         "description": "Consolidate near-duplicate episodic items. With `idle_days`, also archive items idle that long.",
@@ -129,6 +134,13 @@ class Server:
         finally:
             self.mem.commit()
 
+    def _own(self, item_id: int) -> int:
+        """An id the agent may read and change: a note of its project or a global one. Ids run across all projects."""
+        row = self.mem.db.execute("SELECT scope FROM items WHERE id=?", (item_id,)).fetchone()
+        if row is not None and row["scope"] not in (self.scope, "global"):
+            raise PermissionError(f"note {item_id} belongs to another project")
+        return item_id
+
     def _call(self, name: str, args: dict) -> Any:
         if name == "memory_search":
             result = self.mem.retrieve(args["query"], int(args.get("budget", 800)), scope=self.scope)
@@ -155,17 +167,19 @@ class Server:
                 )
             return reply
         if name == "memory_expand":
-            return expand(self.mem, int(args["id"]))
+            return expand(self.mem, self._own(int(args["id"])))
         if name == "memory_feedback":
             return {"recorded": self.mem.verdict(args.get("helped") or (), args.get("misled") or (), self.scope)}
         if name == "memory_edit":
-            return {"edited": self.mem.edit(int(args["id"]), args["text"])}
+            return {"edited": self.mem.edit(self._own(int(args["id"])), args["text"])}
         if name == "memory_forget":
-            item = int(args["id"])
+            item = self._own(int(args["id"]))
             if args.get("replaced_by") is not None:
                 return {"replaced": self.mem.supersede(item, int(args["replaced_by"]))}
             removed = self.mem.delete([item]) if args.get("hard") else self.mem.archive([item])
             return {"removed": removed}
+        if name == "memory_restore":
+            return {"restored": self.mem.restore([self._own(int(args["id"]))])}
         if name == "memory_maintain":
             import time
 
@@ -178,13 +192,18 @@ class Server:
         raise KeyError(name)
 
     def handle(self, message: dict) -> dict | None:
+        if not isinstance(message, dict):
+            return {"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "invalid request"}}
         method = message.get("method")
         request_id = message.get("id")
         if request_id is None:
             return None
+        params = message.get("params")
+        params = params if isinstance(params, dict) else {}
         if method == "initialize":
+            asked = params.get("protocolVersion")  # a client gets the version it asked for, if this server speaks it
             result: Any = {
-                "protocolVersion": PROTOCOL_VERSION,
+                "protocolVersion": asked if asked in PROTOCOL_VERSIONS else PROTOCOL_VERSION,
                 "capabilities": {"tools": {}},
                 "serverInfo": {"name": "kanerva", "version": __version__},
                 "instructions": INSTRUCTIONS,
@@ -194,7 +213,6 @@ class Server:
         elif method == "tools/list":
             result = {"tools": [{"name": n} | spec for n, spec in TOOLS.items()]}
         elif method == "tools/call":
-            params = message.get("params", {})
             try:
                 value = self.call(params.get("name", ""), params.get("arguments") or {})
                 result = {"content": [{"type": "text", "text": json.dumps(value, ensure_ascii=False)}]}
@@ -213,9 +231,14 @@ def serve(reader=sys.stdin, writer: Callable[[str], Any] | None = None) -> None:
         if not line:
             continue
         try:
-            response = server.handle(json.loads(line))
+            message = json.loads(line)
         except json.JSONDecodeError:
-            response = {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "parse error"}}
+            write(json.dumps({"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "parse error"}}))
+            continue
+        if isinstance(message, list):  # a batch is answered as one
+            response: Any = [reply for reply in map(server.handle, message) if reply is not None] or None
+        else:
+            response = server.handle(message)
         if response is not None:
             write(json.dumps(response))
 
