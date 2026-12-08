@@ -229,6 +229,15 @@ def test_forgetting_works_as_before(server):
     assert server.mem.get(item) is None
 
 
+def test_an_archived_note_can_come_back(server):
+    item = server.call("memory_remember", {"text": "The API timeout is 30 seconds"})["id"]
+    assert server.call("memory_forget", {"id": item}) == {"removed": 1}
+    assert server.call("memory_search", {"query": "what is the API timeout?"})["memories"] == []
+    assert server.call("memory_restore", {"id": item}) == {"restored": 1}
+    assert server.call("memory_restore", {"id": item}) == {"restored": 0}
+    assert [m["id"] for m in server.call("memory_search", {"query": "what is the API timeout?"})["memories"]] == [item]
+
+
 def test_a_note_is_not_similar_to_itself(server):
     server.call("memory_remember", {"text": "The API timeout is 30 seconds"})
     assert server.call("memory_remember", {"text": "the api  timeout is 30 SECONDS"}) == {"id": 1}

@@ -8,7 +8,7 @@ This adds notes to each turn and records edits and commands. Tested on Hermes 0.
 
 Notes that name a file a session touches are held for the next turn. Unit tests cover this, and it has not been run in a live session.
 
-The eight tools come from Kanerva's MCP server. Hermes needs its `mcp` extra for that:
+The nine tools come from Kanerva's MCP server. Hermes needs its `mcp` extra for that:
 
 ```bash
 pip install 'hermes-agent[mcp]'

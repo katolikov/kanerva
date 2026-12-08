@@ -2,6 +2,7 @@
 
 import io
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -241,3 +242,54 @@ def test_a_session_start_of_only_edit_trails_logs_nothing(store):
     assert mem.db.execute("SELECT count(*) AS n FROM retrievals").fetchone()["n"] == 0
     mem.close()
     hooks.handle("stop", payload("Stop", last_assistant_message="Done."))
+
+
+def test_mcp_answers_in_the_version_the_client_asked_for(tmp_path):
+    server = Server(Memory(tmp_path / "m.sqlite"), scope="project:x")
+
+    def version(asked):
+        params = {} if asked is None else {"protocolVersion": asked}
+        return server.handle({"id": 1, "method": "initialize", "params": params})["result"]["protocolVersion"]
+
+    assert version("2024-11-05") == "2024-11-05" and version("2025-03-26") == "2025-03-26"
+    assert version("1999-01-01") == version(None) == "2025-06-18"
+    assert server.handle({"id": 2, "method": "initialize", "params": None})["result"]["serverInfo"]["name"] == "kanerva"
+
+
+def test_mcp_survives_lines_that_are_no_request(store):
+    lines = []
+    ping = {"jsonrpc": "2.0", "id": 7, "method": "ping"}
+    reader = io.StringIO("\n".join(['"text"', "42", "[]", json.dumps([ping, {"method": "notifications/initialized"}, 3]), json.dumps(ping)]) + "\n")
+    serve(reader, lines.append)
+    replies = [json.loads(line) for line in lines]
+    assert [reply["error"]["code"] for reply in replies[:2]] == [-32600, -32600]
+    assert [part.get("id") for part in replies[2]] == [7, None] and replies[2][1]["error"]["code"] == -32600
+    assert replies[3] == {"jsonrpc": "2.0", "id": 7, "result": {}}
+    assert len(replies) == 4
+
+
+def test_mcp_leaves_the_notes_of_another_project_alone(tmp_path):
+    server = Server(Memory(tmp_path / "m.sqlite"), scope="project:x")
+    theirs = server.mem.write("The API timeout is 30 seconds", scope="project:y", kind="semantic")
+    shared = server.mem.write("Prefer small commits", scope="global", kind="semantic")
+
+    def call(name, **args):
+        return server.handle({"id": 1, "method": "tools/call", "params": {"name": name, "arguments": args}})["result"]
+
+    for name, args in (("memory_forget", {"id": theirs}), ("memory_forget", {"id": theirs, "hard": True}),
+                       ("memory_edit", {"id": theirs, "text": "changed"}), ("memory_expand", {"id": theirs})):
+        reply = call(name, **args)
+        assert reply["isError"] is True and "another project" in reply["content"][0]["text"]
+    assert server.mem.get(theirs).text == "The API timeout is 30 seconds"
+    assert server.mem.db.execute("SELECT tier FROM items WHERE id=?", (theirs,)).fetchone()["tier"] == "active"
+    assert json.loads(call("memory_forget", id=shared)["content"][0]["text"]) == {"removed": 1}
+    assert json.loads(call("memory_forget", id=9999)["content"][0]["text"]) == {"removed": 0}
+
+
+def test_a_setting_that_is_no_number_does_not_cost_the_session_its_memory(store):
+    seed(store, "Run the suite with make test-all from the repo root")
+    env = {**os.environ, "PYTHONPATH": str(ROOT / "src"), "KANERVA_PROMPT_BUDGET": "lots", "KANERVA_MIN_WEIGHT": "", "KANERVA_FILE_BUDGET": "1e3"}
+    event = payload("UserPromptSubmit", prompt="how do I run the test suite?")
+    done = subprocess.run([sys.executable, "-m", "kanerva", "hook"], input=json.dumps(event), capture_output=True, text=True, env=env)
+    assert done.returncode == 0
+    assert "make test-all" in json.loads(done.stdout)["hookSpecificOutput"]["additionalContext"]
