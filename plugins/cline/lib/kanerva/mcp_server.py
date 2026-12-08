@@ -6,17 +6,20 @@ import json
 import os
 import re
 import sys
+import time
 from typing import Any, Callable
 
 from . import __version__
 from .consolidate import consolidate, expand, forget
-from .memory import Memory, open_store
-from .paths import project_scope
+from .memory import Memory, _user_embedder, open_store
+from .paths import db_path, project_scope
 from .text import content_terms
 
 PROTOCOL_VERSIONS = ("2025-06-18", "2025-03-26", "2024-11-05")  # newest first; the tools are the same under each
 PROTOCOL_VERSION = PROTOCOL_VERSIONS[0]
 SHORT_NOTE_CHARS = 160  # of a similar note, which the agent pays for on each write
+MODEL_CHECK_SECONDS = 60.0  # between looks for the model, while the server searches by words alone
+REEMBED_ON_ARRIVAL = 32  # notes given a vector when the model arrives, as at the start of a session
 _SENTENCE = re.compile(r"(?<=[.!?])\s+")
 
 TOOLS: dict[str, dict] = {
@@ -124,15 +127,33 @@ INSTRUCTIONS = (
 
 class Server:
     def __init__(self, mem: Memory | None = None, scope: str | None = None):
+        self._opens_store = mem is None
+        self._next_model_check = time.monotonic() + MODEL_CHECK_SECONDS
         self.mem = mem or open_store()
         self.scope = scope or project_scope(os.environ.get("KANERVA_PROJECT_DIR"))
 
     def call(self, name: str, args: dict) -> Any:
         """Run one tool and commit, since a long-lived open transaction would lock out the hooks."""
+        self._take_up_model()
         try:
             return self._call(name, args)
         finally:
             self.mem.commit()
+
+    def _take_up_model(self) -> None:
+        """Open the store again with the embedder once it can start.
+
+        A server lives as long as its session, and the model can arrive after it has started. A store that was handed
+        in keeps the search it came with.
+        """
+        if not self._opens_store or self.mem.embedder is not None or time.monotonic() < self._next_model_check:
+            return
+        self._next_model_check = time.monotonic() + MODEL_CHECK_SECONDS
+        embedder = _user_embedder()
+        if embedder is not None:
+            self.mem.close()
+            self.mem = Memory(db_path(), embedder=embedder)
+            self.mem.reembed(limit=REEMBED_ON_ARRIVAL)
 
     def _own(self, item_id: int) -> int:
         """An id the agent may read and change: a note of its project or a global one. Ids run across all projects."""
@@ -181,8 +202,6 @@ class Server:
         if name == "memory_restore":
             return {"restored": self.mem.restore([self._own(int(args["id"]))])}
         if name == "memory_maintain":
-            import time
-
             report = consolidate(self.mem, scope=self.scope)
             idle = args.get("idle_days")
             archived = forget(self.mem, time.time(), idle_days=None if idle is None else float(idle), scope=self.scope)

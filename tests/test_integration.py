@@ -293,3 +293,35 @@ def test_a_setting_that_is_no_number_does_not_cost_the_session_its_memory(store)
     done = subprocess.run([sys.executable, "-m", "kanerva", "hook"], input=json.dumps(event), capture_output=True, text=True, env=env)
     assert done.returncode == 0
     assert "make test-all" in json.loads(done.stdout)["hookSpecificOutput"]["additionalContext"]
+
+
+def test_a_server_takes_up_the_model_once_it_arrives(store, monkeypatch):
+    from kanerva import mcp_server
+    from kanerva.embed import HashingEmbedder
+
+    arrived = []
+    monkeypatch.setattr(mcp_server, "_user_embedder", lambda: HashingEmbedder() if arrived else None)
+    server = Server()
+    waiting = server.call("memory_remember", {"text": "The staging port is 8443"})["id"]
+    arrived.append(True)
+    server.call("memory_stats", {})
+    assert server.mem.embedder is None  # it does not look on every call
+    server._next_model_check = 0.0
+    later = server.call("memory_remember", {"text": "Deploys go out on Fridays"})["id"]
+    assert isinstance(server.mem.embedder, HashingEmbedder)
+    vectors = {r["id"]: r["embedding"] for r in server.mem.db.execute("SELECT id, embedding FROM items")}
+    assert vectors[waiting] is not None and vectors[later] is not None
+    assert waiting in [found["id"] for found in server.call("memory_search", {"query": "which port does staging use"})["memories"]]
+    server.mem.close()
+
+
+def test_a_store_that_was_handed_in_keeps_its_search(tmp_path, monkeypatch):
+    from kanerva import mcp_server
+    from kanerva.embed import HashingEmbedder
+
+    monkeypatch.setattr(mcp_server, "_user_embedder", HashingEmbedder)
+    server = Server(Memory(tmp_path / "m.sqlite"), scope="project:x")
+    server._next_model_check = 0.0
+    server.call("memory_stats", {})
+    assert server.mem.embedder is None
+
