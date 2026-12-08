@@ -127,3 +127,35 @@ def test_approx_tokens_tracks_tiktoken():
     ]
     for text in samples:
         assert abs(approx_tokens(text) - count(text)) / count(text) < 0.35
+
+
+@pytest.mark.parametrize(
+    "secret",
+    [
+        "passed_token=abcd1234efgh5678",
+        "bypass_secret: Zx9fQ2mK7pL4vR8s",
+        "tokenizer_secret=Zx9fQ2mK7pL4vR8s",
+        "passphrase = correct-horse-battery",
+    ],
+)
+def test_a_secret_beside_an_ordinary_word_is_still_redacted(secret):
+    text, kinds = redact(f"before {secret} after")
+    assert kinds and "REDACTED" in text
+    assert secret.split("=")[-1].split(": ")[-1].strip() not in text
+
+
+@pytest.mark.parametrize(
+    "safe",
+    [
+        "Tests passing: test_memory.py::test_write",
+        "passes: test_integration.py",
+        "Set tokenizer=cl100k_base for counting",
+        "bypass=--no-verify-ssl",
+        "token_budget=KANERVA_PROMPT_BUDGET",
+        "max_tokens=abcd-efgh-1234",
+        "credentials: ~/.aws/credentials",
+        "secretary: annabelle-lee",
+    ],
+)
+def test_words_that_only_hold_a_secret_word_are_kept(safe):
+    assert find_secrets(safe) == []
