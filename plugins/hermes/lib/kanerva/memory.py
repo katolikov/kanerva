@@ -9,6 +9,7 @@ import os
 import re
 import sqlite3
 import time
+import weakref
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Iterable, Sequence
@@ -182,6 +183,14 @@ class Prepared:
     query_vector: np.ndarray | None = None
 
 
+def _finish(db: sqlite3.Connection) -> None:
+    try:
+        db.commit()
+        db.close()
+    except sqlite3.Error:  # closed already, or owned by another thread
+        pass
+
+
 def alternate(first: list, second: list) -> list:
     """The two lists taken in turn, and whatever is left of the longer one."""
     pairs = [entry for pair in zip(first, second) for entry in pair]
@@ -189,7 +198,11 @@ def alternate(first: list, second: list) -> list:
 
 
 class Memory:
-    """A memory store. ``path`` may be ``":memory:"``; ``embedder`` is optional."""
+    """A memory store. ``path`` may be ``":memory:"``; ``embedder`` is optional.
+
+    Writes are kept once ``commit`` or ``close`` runs, or the ``with`` block ends. A store that is dropped without them
+    saves its writes too, as late as the end of the process.
+    """
 
     def __init__(
         self,
@@ -212,6 +225,7 @@ class Memory:
         if path != ":memory:":
             Path(path).parent.mkdir(parents=True, exist_ok=True)
         self.db = sqlite3.connect(str(path))
+        self._finalizer = weakref.finalize(self, _finish, self.db)
         self.db.row_factory = sqlite3.Row
         if path != ":memory:":
             self.db.execute("PRAGMA journal_mode=WAL")
@@ -243,8 +257,15 @@ class Memory:
                 raise
 
     def close(self) -> None:
-        self.db.commit()
-        self.db.close()
+        if self._finalizer.detach() is not None:
+            self.db.commit()
+            self.db.close()
+
+    def __enter__(self) -> "Memory":
+        return self
+
+    def __exit__(self, *exc) -> None:
+        self.close()
 
     def _upgrade_index(self) -> None:
         """Bring ``items_fts`` up to ``SCHEMA_VERSION``, once. Only notes with Cyrillic text index differently."""
@@ -1236,12 +1257,24 @@ class Memory:
         return {"active": row["n"], "active_tokens": row["t"], "archived": archived["n"], "superseded": stale["n"]}
 
     def delete(self, item_ids: Iterable[int]) -> int:
-        """Permanently remove items. Use ``archive`` for reversible forgetting."""
+        """Permanently remove items, and return how many of those named were there. Use ``archive`` for reversible forgetting.
+
+        What an item keeps in the archive goes with it, since that holds the same words: the earlier texts an edit left
+        behind and the sources of a merge. So do the queries it is on record as having helped with.
+        """
         removed = 0
         for item_id in item_ids:
-            removed += self.db.execute("DELETE FROM items WHERE id=?", (item_id,)).rowcount
-            self.db.execute("DELETE FROM items_fts WHERE rowid=?", (item_id,))
-            self.db.execute("DELETE FROM accesses WHERE item_id=?", (item_id,))
+            row = self.db.execute("SELECT parents FROM items WHERE id=?", (item_id,)).fetchone()
+            if row is None:
+                continue
+            kept = [int(r["id"]) for r in self._fetch(json.loads(row["parents"])).values() if r["tier"] == "archive"]
+            for gone in [item_id, *kept]:
+                self.db.execute("DELETE FROM items WHERE id=?", (gone,))
+                self.db.execute("DELETE FROM items_fts WHERE rowid=?", (gone,))
+                self.db.execute("DELETE FROM accesses WHERE item_id=?", (gone,))
+                self.db.execute("DELETE FROM helped_queries WHERE item_id=?", (gone,))
+                self.db.execute("DELETE FROM verdicts WHERE item_id=?", (gone,))
+            removed += 1
         self.db.commit()
         self._matrix_cache.clear()
         return removed
@@ -1249,7 +1282,21 @@ class Memory:
     def archive(self, item_ids: Iterable[int]) -> int:
         count = 0
         for item_id in item_ids:
-            count += self.db.execute("UPDATE items SET tier='archive' WHERE id=?", (item_id,)).rowcount
+            count += self.db.execute("UPDATE items SET tier='archive' WHERE id=? AND tier<>'archive'", (item_id,)).rowcount
+        self.db.commit()
+        self._matrix_cache.clear()
+        return count
+
+    def restore(self, item_ids: Iterable[int]) -> int:
+        """Bring archived items back, which undoes ``archive``, and return how many came back.
+
+        An earlier text that an edit left behind stays where it is: it is the history of a live note, and ``edit`` is the
+        way back to it.
+        """
+        count = 0
+        for item_id in item_ids:
+            if self.db.execute("SELECT 1 FROM items_fts WHERE rowid=?", (item_id,)).fetchone() is not None:  # an edit's copy has no entry
+                count += self.db.execute("UPDATE items SET tier='active' WHERE id=? AND tier='archive'", (item_id,)).rowcount
         self.db.commit()
         self._matrix_cache.clear()
         return count
