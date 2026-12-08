@@ -253,3 +253,21 @@ def test_print_mode_keeps_the_last_message(store, monkeypatch):
     monkeypatch.setenv("CLAUDE_CODE_ENTRYPOINT", "cli")
     monkeypatch.delenv("KANERVA_WRAPUP")
     assert not hooks.headless()
+
+
+def test_prompts_no_verdict_can_reach_are_dropped(store):
+    remember = Memory(db_path())
+    note = remember.write("Run the suite with make test-all", scope=project_scope(CWD), kind="semantic")
+    remember.close()
+    assert hooks.handle("prompt", {"session_id": "old", "cwd": CWD, "prompt": "how do I run the test suite?"})
+    memory = Memory(db_path())
+    memory.db.executescript("UPDATE retrievals SET at = 0")
+    memory.close()
+    assert hooks.handle("prompt", {"session_id": "new", "cwd": CWD, "prompt": "how do I run the test suite?"})
+    event("stop", "new")
+    memory = Memory(db_path())
+    left = memory.db.execute("SELECT count(*) FROM retrievals").fetchone()[0]
+    linked = [r["session"] for r in memory.db.execute("SELECT session FROM session_retrievals")]
+    assert memory.get(note) is not None
+    memory.close()
+    assert left == 1 and linked == ["new"]
