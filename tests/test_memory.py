@@ -273,3 +273,58 @@ def test_reranker_with_unknown_scores_is_tolerated():
     mem.write("Anything about deployment", at=T0)
     assert mem.retrieve("deployment", 100, now=T0 + 1).items
     mem.close()
+
+
+def test_writes_outlive_a_store_that_was_never_closed(tmp_path):
+    forgotten = Memory(tmp_path / "m.sqlite")
+    forgotten.write("The API timeout is 30 seconds")
+    del forgotten
+    with Memory(tmp_path / "m.sqlite") as later:
+        assert later.stats()["active"] == 1
+
+
+def test_a_store_closes_at_the_end_of_its_block_and_only_once(tmp_path):
+    with Memory(tmp_path / "m.sqlite") as store:
+        store.write("The API timeout is 30 seconds")
+    store.close()
+    with pytest.raises(Exception):
+        store.stats()
+    with Memory(tmp_path / "m.sqlite") as later:
+        assert later.stats()["active"] == 1
+
+
+def test_a_permanent_delete_takes_the_earlier_texts_along(mem):
+    item = mem.write("The vault path is secret/alpha", kind="semantic")
+    mem.edit(item, "Deploys go through the release pipeline")
+    mem.db.execute("INSERT INTO helped_queries VALUES (?, ?, 'where is the vault', NULL)", (item, T0))
+    mem.verdict([item])
+    assert mem.delete([item]) == 1
+    assert mem.db.execute("SELECT count(*) FROM items").fetchone()[0] == 0
+    assert mem.db.execute("SELECT count(*) FROM helped_queries").fetchone()[0] == 0
+    assert mem.db.execute("SELECT count(*) FROM verdicts WHERE item_id IS NOT NULL").fetchone()[0] == 0
+
+
+def test_a_permanent_delete_takes_the_sources_of_a_merge_along(mem):
+    for i in range(3):
+        mem.write(f"The staging deploy failed because the migration timed out on the orders table. Attempt {i} was at night.", at=T0 + i)
+    assert consolidate(mem, threshold=0.5).clusters == 1
+    merged = mem.list_items()[0].id
+    kept = mem.write("An unrelated note about the staging database", kind="semantic")
+    assert mem.delete([merged, 999]) == 1
+    assert [r["id"] for r in mem.db.execute("SELECT id FROM items")] == [kept]
+
+
+def test_restore_undoes_an_archive(mem):
+    item = mem.write("Releases are cut from the main branch on Mondays", kind="semantic")
+    assert mem.archive([item]) == 1 and mem.archive([item]) == 0
+    assert mem.retrieve("when are releases cut", 100).items == []
+    assert mem.restore([item, 999]) == 1 and mem.restore([item]) == 0
+    assert [i.id for i in mem.retrieve("when are releases cut", 100).items] == [item]
+
+
+def test_restore_leaves_the_history_of_an_edit_where_it_is(mem):
+    item = mem.write("The API timeout is 30 seconds", kind="semantic")
+    mem.edit(item, "The API timeout is 60 seconds")
+    earlier = expand(mem, item)[1]["id"]
+    assert mem.restore([earlier]) == 0
+    assert [i.id for i in mem.list_items()] == [item]
