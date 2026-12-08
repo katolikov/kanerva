@@ -7,4 +7,5 @@ Find the item with `"${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" search "$ARGUMENTS"` 
 
 - To correct it: `"${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" edit <id> "new text"`.
 - To archive it, which is reversible: `"${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" forget <id>`.
-- To delete it permanently, only after the user confirms: `"${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" forget <id> --hard`.
+- To bring an archived item back: `"${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" restore <id>`. `list --archived` shows what can come back.
+- To delete it permanently, with its earlier texts, only after the user confirms: `"${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" forget <id> --hard`.

@@ -1,5 +1,5 @@
 ---
-description: Inspect the local memory store. Use when the user asks what is remembered, wants to search memories, or wants store statistics.
+description: Inspect the local memory store. Use when the user asks what is remembered, wants to search memories or store statistics, or asks why memory brought nothing or does not work.
 ---
 
 Inspect memory with the CLI and report what you find.
@@ -9,5 +9,7 @@ Inspect memory with the CLI and report what you find.
 - Search: `"${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" search "$ARGUMENTS"`
 - Full text and sources of one item: `"${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" show <id>`
 - Readable export: `"${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" export memory-export.md`
+- Why a prompt got the notes it did, or none: `"${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" explain "the prompt"`
+- Whether the setup is sound: `"${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" doctor`
 
 Lines read `[#id date] text`. A `superseded` mark means a newer version of the fact exists.
