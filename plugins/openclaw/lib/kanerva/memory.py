@@ -310,12 +310,19 @@ class Memory:
         now = time.time() if at is None else at
         digest = hashlib.sha1(" ".join(text.lower().split()).encode()).hexdigest()
         row = self.db.execute(
-            "SELECT id FROM items WHERE scope=? AND digest=? AND valid_to IS NULL AND tier='active'",
+            "SELECT id, key, pinned FROM items WHERE scope=? AND digest=? AND valid_to IS NULL AND tier='active'",
             (scope, digest),
         ).fetchone()
         if row is not None:
-            self.db.execute("UPDATE items SET confirmed_at=? WHERE id=?", (now, row["id"]))
+            self.db.execute("UPDATE items SET confirmed_at=?, pinned=max(pinned, ?) WHERE id=?", (now, int(pinned), row["id"]))
             self.db.execute("INSERT INTO accesses VALUES (?, ?)", (row["id"], now))
+            if key is not None and row["key"] is None:  # the same words, now with a key: the note joins that key's chain
+                self.db.execute("UPDATE items SET key=? WHERE id=?", (key, row["id"]))
+                self.db.execute(
+                    "UPDATE items SET valid_to=?, superseded_by=? WHERE scope=? AND key=? AND valid_to IS NULL AND id<>?",
+                    (now, row["id"], scope, key, row["id"]),
+                )
+                self._matrix_cache.clear()
             return int(row["id"])
         if embedding is None and self.embedder is not None:
             embedding = self.embedder.encode([text])[0]
