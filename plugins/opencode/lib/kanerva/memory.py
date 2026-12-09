@@ -758,8 +758,15 @@ class Memory:
         cand.validity = cand.validity * np.prod(1.0 - cfg.supersession_strength * gate, axis=1)
         replaces = (sim >= drop) & newer
         if whole is not None:
+            words: dict[int, set[str]] = {}  # a note stands in many pairs, and its words are the same in each
+
+            def note_words(index: int) -> set[str]:
+                if index not in words:
+                    words[index] = self._note_words(rows[cand.ids[index]])
+                return words[index]
+
             for old, new in zip(*np.nonzero(replaces & unkeyed[:, None])):
-                before, after = self._note_words(rows[cand.ids[old]]), self._note_words(rows[cand.ids[new]])
+                before, after = note_words(int(old)), note_words(int(new))
                 if after < before and len(before - after) > 1:  # it only says less, though one dropped word can be a change
                     replaces[old, new] = False
         return ~(replaces.any(axis=1) & unkeyed)

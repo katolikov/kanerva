@@ -132,3 +132,23 @@ def test_lexical_memory_uses_the_lexical_model():
     mem.write("lunch was good")
     result = mem.retrieve("which port does staging use", 100, record=False)
     assert result.items and "8080" in result.items[0].text or any("8080" in i.text for i in result.items)
+
+
+def test_the_shipped_model_is_kept_as_arrays_and_reads_back_the_same(tmp_path, monkeypatch):
+    from kanerva import relevance
+
+    monkeypatch.setenv("KANERVA_HOME", str(tmp_path))
+    relevance.load_model.cache_clear()
+    parsed = relevance.load_model("lexical")
+    kept = list((tmp_path / "cache").glob("relevance-*-lexical.npz"))
+    assert len(kept) == 1
+    relevance.load_model.cache_clear()
+    again = relevance.load_model("lexical")
+    assert again.use == parsed.use and again.depth == parsed.depth and again.baseline == parsed.baseline
+    for name in ("feature", "threshold", "left", "right", "value"):
+        assert np.array_equal(getattr(again, name), getattr(parsed, name)) and getattr(again, name).dtype == getattr(parsed, name).dtype
+    kept[0].write_bytes(b"not arrays")
+    relevance.load_model.cache_clear()
+    assert np.array_equal(relevance.load_model("lexical").value, parsed.value)
+    assert relevance.load_model("no such model") is None
+    relevance.load_model.cache_clear()

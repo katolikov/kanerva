@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import sys
 import time
+from functools import lru_cache
 from pathlib import Path
 from typing import Protocol, Sequence
 
@@ -41,6 +42,12 @@ class Embedder(Protocol):
     def encode(self, texts: Sequence[str]) -> np.ndarray: ...
 
 
+@lru_cache(maxsize=1 << 16)
+def _feature_hash(feature: str) -> int:
+    """Notes of one project share most of their words, so most features of a batch have been hashed before."""
+    return int.from_bytes(hashlib.blake2b(feature.encode(), digest_size=8).digest(), "little")
+
+
 class HashingEmbedder:
     """Signed feature hashing of unigrams and bigrams; a zero-dependency local fallback."""
 
@@ -48,7 +55,7 @@ class HashingEmbedder:
         self.dim = dim
 
     def _index(self, feature: str) -> tuple[int, float]:
-        h = int.from_bytes(hashlib.blake2b(feature.encode(), digest_size=8).digest(), "little")
+        h = _feature_hash(feature)
         return h % self.dim, 1.0 if (h >> 63) & 1 else -1.0
 
     def encode(self, texts: Sequence[str]) -> np.ndarray:
