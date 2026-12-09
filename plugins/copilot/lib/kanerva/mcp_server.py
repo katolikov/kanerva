@@ -12,7 +12,7 @@ from typing import Any, Callable
 from . import __version__
 from .consolidate import consolidate, expand, forget
 from .memory import Memory, _user_embedder, open_store
-from .paths import db_path, project_scope
+from .paths import db_path
 from .text import content_terms
 
 PROTOCOL_VERSIONS = ("2025-06-18", "2025-03-26", "2024-11-05")  # newest first; the tools are the same under each
@@ -130,7 +130,8 @@ class Server:
         self._opens_store = mem is None
         self._next_model_check = time.monotonic() + MODEL_CHECK_SECONDS
         self.mem = mem or open_store()
-        self.scope = scope or project_scope(os.environ.get("KANERVA_PROJECT_DIR"))
+        self.scope = scope or self.mem.scope_of(os.environ.get("KANERVA_PROJECT_DIR"))
+        self.mem.commit()
 
     def call(self, name: str, args: dict) -> Any:
         """Run one tool and commit, since a long-lived open transaction would lock out the hooks."""

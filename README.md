@@ -114,9 +114,12 @@ kanerva explain "how do I run the tests?"   # what this prompt would bring here:
 kanerva import notes.md                     # each bullet of a Markdown list becomes a note of this project
 kanerva --all export backup.json --json     # every note with its date, key and scope
 kanerva import backup.json                  # on another machine: project notes go to the project you are in, global ones stay global
+kanerva import ~/.claude/projects/<project>/memory   # a folder of notes with front matter, such as Claude Code keeps: one note a file
+kanerva scopes                              # the projects that have notes
+kanerva adopt project:old-name-1a2b3c4d     # move the notes of another scope into this project
 ```
 
-A note that is already there is not added twice, and secrets are redacted on the way in.
+A note that is already there is not added twice, and secrets are redacted on the way in. Reading a folder again replaces the notes whose files changed.
 
 ## How it works
 
@@ -124,7 +127,7 @@ A note that is already there is not added twice, and secrets are redacted on the
   <img src="docs/assets/how-it-works.png" alt="How Kanerva captures notes and selects context" width="100%">
 </p>
 
-Search engines find text that looks like your query. Kanerva also asks what is worth paying for: a small gradient-boosted model estimates how likely each candidate is to be needed, and selection packs the most expected value into your token budget. Search runs on words and on MiniLM vectors, and the model ships as a JSON file, so there is no training on your side. Each project gets its own memory, and a `global` scope is shared across projects. A project is a git repository, so working trees added with `git worktree` share the memory of the repository they came from.
+Search engines find text that looks like your query. Kanerva also asks what is worth paying for: a small gradient-boosted model estimates how likely each candidate is to be needed, and selection packs the most expected value into your token budget. Search runs on words and on MiniLM vectors, and the model ships as a JSON file, so there is no training on your side. Each project gets its own memory, and a `global` scope is shared across projects. A project is a git repository, so working trees added with `git worktree` share the memory of the repository they came from. A repository with an `origin` is known by it, so its memory stays with it when the folder is moved or renamed, and a second clone shares it. Notes left under an older scope come over with `kanerva adopt`.
 
 - **Changed facts.** A note with a key closes the older note with that key. Without a key, a newer near-twin replaces an older fact if it covers your question at least as well, and your agent fixes what the rule cannot tell.
 - **The gate.** A small model looks at the result list and decides whether the store can answer this prompt at all. If not, the prompt gets no notes.

@@ -11,7 +11,7 @@ import time
 import numpy as np
 
 from . import __version__
-from .paths import db_path, project_scope, repository_root
+from .paths import db_path, project, repository_root
 
 EMBEDDERS = ("minilm", "multilingual", "static", "off")
 LEARN_VALUES = ("auto", "1", "shadow", "0")
@@ -122,7 +122,7 @@ def report(cwd: str | None = None) -> str:
     from . import hooks
 
     problems: list[str] = []
-    path, scope = db_path(), project_scope(cwd)
+    path, (scope, identity) = db_path(), project(cwd)
     if shutil.which("git") is None:
         problems.append("git was not found, so projects are told apart by folder and worktrees do not share memory")
     search, vector_size = _search(problems)
@@ -156,6 +156,11 @@ def report(cwd: str | None = None) -> str:
         try:
             db = sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True)
             try:
+                known = identity and _one(db, "SELECT 1 FROM sqlite_master WHERE name='projects'")  # absent from a store of 0.7.0 or older
+                kept = _one(db, "SELECT scope FROM projects WHERE identity=?", (identity,)) if known else None
+                if kept and kept != scope:  # the repository was first seen in another folder, and keeps that scope
+                    scope = kept
+                    lines["Project"] = f"{scope} at {repository_root(cwd)}, as its repository was first known"
                 lines.update(_store(db, scope, vector_size, problems))
             finally:
                 db.close()

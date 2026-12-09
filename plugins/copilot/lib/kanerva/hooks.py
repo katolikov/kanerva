@@ -16,7 +16,7 @@ import time
 from .consolidate import consolidate
 from .learning import Tuning, learning_on, tuning
 from .memory import Memory, open_store
-from .paths import project_root, project_scope
+from .paths import project_root
 
 
 def _setting(name: str, default: float, kind: type = int):
@@ -112,7 +112,7 @@ SHELL_TOOLS = {
 
 def _open(cwd: str | None, embed: bool = True) -> tuple[Memory, str]:
     mem = open_store(embed=embed)
-    scope = project_scope(cwd)
+    scope = mem.scope_of(cwd)
     mem.config = mem.config.with_(use_bandit=False, learn=False, item_lift=LEARN == "1" or (LEARN == "auto" and learning_on(mem.db, scope)))
     mem.tuning = tuning(mem.db, scope, WRAPUP and not headless()) if LEARN in ("auto", "1") else Tuning()
     mem.db.executescript(_SESSION_SCHEMA)

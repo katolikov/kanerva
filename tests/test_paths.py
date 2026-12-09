@@ -7,7 +7,8 @@ import subprocess
 
 import pytest
 
-from kanerva.paths import project_root, project_scope
+from kanerva import Memory
+from kanerva.paths import project_root, project_scope, same_remote
 
 pytestmark = pytest.mark.skipif(shutil.which("git") is None, reason="needs git")
 
@@ -66,3 +67,65 @@ def test_outside_git_a_project_is_the_folder_the_agent_started_in(tmp_path, monk
     assert project_scope(str(tmp_path / "plain" / "src")) == project_scope(str(tmp_path / "plain")) == project_scope()
     assert project_root(str(tmp_path / "plain" / "src")) == os.path.realpath(tmp_path / "plain")
     assert project_scope(str(tmp_path / "elsewhere")) != project_scope()
+
+
+def test_the_ways_to_reach_one_remote_have_one_name():
+    names = {same_remote(url) for url in (
+        "git@github.com:Owner/Repo.git", "https://github.com/owner/repo", "https://someone@github.com/owner/repo.git/",
+        "ssh://git@github.com:22/owner/repo.git",
+    )}
+    assert names == {"github.com/owner/repo"}
+    assert same_remote("https://github.com/owner/other") != same_remote("https://github.com/owner/repo")
+
+
+def test_a_repository_keeps_its_memory_when_its_folder_moves(repo, tmp_path):
+    git(repo, "remote", "add", "origin", "git@example.com:team/service.git")
+    with Memory(tmp_path / "m.sqlite") as memory:
+        first = memory.scope_of(str(repo))
+        assert first == project_scope(str(repo))
+        memory.write("Run the suite with make test-all", scope=first, kind="semantic")
+        repo.rename(tmp_path / "renamed")
+        assert memory.scope_of(str(tmp_path / "renamed" / "src")) == first
+        assert project_scope(str(tmp_path / "renamed")) != first
+    clone = tmp_path / "clone"
+    subprocess.run(["git", "clone", "-q", str(tmp_path / "renamed"), str(clone)], check=True, capture_output=True)
+    git(clone, "remote", "set-url", "origin", "https://example.com/team/service")
+    with Memory(tmp_path / "m.sqlite") as later:
+        assert later.scope_of(str(clone)) == first
+        assert [item.text for item in later.retrieve("how do I run the suite", 100, scope=later.scope_of(str(clone))).items] == ["Run the suite with make test-all"]
+
+
+def test_a_repository_without_a_remote_is_known_by_its_place(repo, tmp_path):
+    with Memory(tmp_path / "m.sqlite") as memory:
+        first = memory.scope_of(str(repo))
+        repo.rename(tmp_path / "renamed")
+        assert memory.scope_of(str(tmp_path / "renamed")) != first
+        assert memory.db.execute("SELECT count(*) FROM projects").fetchone()[0] == 0
+
+
+def test_adopting_a_scope_takes_its_repository_along(repo, tmp_path):
+    git(repo, "remote", "add", "origin", "git@example.com:team/service.git")
+    with Memory(tmp_path / "m.sqlite") as memory:
+        first = memory.scope_of(str(repo))
+        memory.write("Run the suite with make test-all", scope=first, kind="semantic")
+        assert memory.adopt(first, "project:elsewhere") == (1, 0)
+        assert memory.scope_of(str(repo)) == "project:elsewhere"
+
+
+def test_the_hooks_follow_a_repository_that_moved(repo, tmp_path, monkeypatch):
+    from kanerva import hooks
+    from kanerva.mcp_server import Server
+
+    monkeypatch.setenv("KANERVA_HOME", str(tmp_path / "home"))
+    git(repo, "remote", "add", "origin", "git@example.com:team/service.git")
+    monkeypatch.setenv("KANERVA_PROJECT_DIR", str(repo))
+    server = Server()
+    server.call("memory_remember", {"text": "Run the suite with make test-all from the repository root"})
+    server.mem.close()
+    repo.rename(tmp_path / "renamed")
+    moved = str(tmp_path / "renamed")
+    assert "make test-all" in hooks.handle("prompt", {"session_id": "s", "cwd": moved, "prompt": "how do I run the test suite?"})
+    monkeypatch.setenv("KANERVA_PROJECT_DIR", moved)
+    again = Server()
+    assert again.call("memory_search", {"query": "how do I run the test suite"})["memories"]
+    again.mem.close()
