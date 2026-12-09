@@ -330,6 +330,25 @@ def test_restore_leaves_the_history_of_an_edit_where_it_is(mem):
     assert [i.id for i in mem.list_items()] == [item]
 
 
+def test_the_same_words_written_again_with_a_key_join_that_key(mem):
+    plain = mem.write("Deploys go out on Fridays", kind="semantic", at=T0)
+    keyed = mem.write("Deploys go out on Mondays", kind="semantic", key="process:deploy", at=T0 + 1)
+    assert mem.write("Deploys go out on Fridays", kind="semantic", key="process:deploy", pinned=True, at=T0 + 2) == plain
+    row = mem.db.execute("SELECT key, pinned FROM items WHERE id=?", (plain,)).fetchone()
+    assert (row["key"], row["pinned"]) == ("process:deploy", 1)
+    assert mem.get(keyed).superseded and not mem.get(plain).superseded
+    mem.write("Deploys go out on Fridays", kind="semantic", at=T0 + 3)
+    assert mem.db.execute("SELECT pinned FROM items WHERE id=?", (plain,)).fetchone()["pinned"] == 1
+    later = mem.write("Deploys go out on Tuesdays", kind="semantic", key="process:deploy", at=T0 + 4)
+    assert mem.get(plain).superseded and not mem.get(later).superseded
+
+
+def test_a_key_given_later_does_not_replace_the_one_a_note_has(mem):
+    item = mem.write("Deploys go out on Fridays", kind="semantic", key="process:deploy")
+    assert mem.write("Deploys go out on Fridays", kind="semantic", key="process:release") == item
+    assert mem.get(item).key == "process:deploy"
+
+
 def test_tokens_are_handed_out_as_a_list_of_ones_own():
     from kanerva.text import tokenize
 
