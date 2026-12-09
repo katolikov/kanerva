@@ -157,3 +157,64 @@ def test_a_markdown_export_reads_back_in_the_same_order(store, tmp_path, capsys,
         "Deploys go through the staging branch", "The API timeout is 60 seconds",
     ]
     assert "key=config:timeout" in again
+
+
+def test_the_projects_with_notes_are_listed(store, capsys):
+    remember("Run the suite with make test-all")
+    remember("The API timeout is 30 seconds", "Deploys go out on Fridays", scope="project:elsewhere-12345678")
+    listed = run(capsys, "scopes").splitlines()
+    assert sorted(line.split("  ")[0] for line in listed) == sorted([project_scope(CWD), "project:elsewhere-12345678"])
+    assert [line for line in listed if line.endswith("(this project)")][0].startswith(project_scope(CWD) + "  1 live notes")
+    assert any(line.startswith("project:elsewhere-12345678  2 live notes") for line in listed)
+
+
+def test_a_project_without_notes_is_still_named(store, capsys):
+    assert run(capsys, "scopes").strip() == f"{project_scope(CWD)}  no notes yet  (this project)"
+
+
+def test_the_notes_of_another_scope_can_be_taken_over(store, capsys):
+    remember("Run the suite with make test-all")
+    remember("Run the suite with make test-all", "Deploys go out on Fridays", scope="project:old-12345678")
+    assert json.loads(run(capsys, "adopt", "project:old-12345678")) == {"adopted": 1, "already_there": 1}
+    assert "Fridays" in run(capsys, "list")
+    assert cli.main(["adopt", "project:nowhere-00000000"]) == 1 and "not a project with notes" in capsys.readouterr().err
+    assert cli.main(["adopt", "global"]) == 1
+    capsys.readouterr()
+
+
+def test_a_folder_of_notes_is_read_file_by_file(store, tmp_path, capsys):
+    folder = tmp_path / "memory"
+    folder.mkdir()
+    (folder / "MEMORY.md").write_text("- [Deploys](deploys.md) — when they go out\n")
+    (folder / "deploys.md").write_text("---\nname: deploy-day\ndescription: when deploys go out\n---\n\nDeploys go out on Fridays.\n**Why:** the team is in on Fridays.\n")
+    long = "\n\n".join(f"Paragraph {n} says that service number {n} listens on a port of its own and logs to a file of its own. " * 4 for n in range(1, 5))
+    (folder / "services.md").write_text(f"---\nname: services\n---\n{long}\n\nRelated: [[deploy-day]]\n")
+    (folder / "plain.md").write_text("# Notes\n\n- Tests run with pytest -q\n")
+    assert json.loads(run(capsys, "import", str(folder))) == {"imported": 6, "already_there": 0}
+    with Memory(db_path()) as memory:
+        rows = {r["key"]: r["text"] for r in memory.db.execute("SELECT key, text FROM items WHERE valid_to IS NULL")}
+    assert rows["memory:deploy-day"] == "Deploys go out on Fridays. **Why:** the team is in on Fridays."
+    assert sorted(key for key in rows if key and key.startswith("memory:services")) == [f"memory:services:{n}" for n in range(1, 5)]
+    assert rows[None] == "Tests run with pytest -q" and not any("when they go out" in text for text in rows.values())
+    assert json.loads(run(capsys, "import", str(folder))) == {"imported": 0, "already_there": 6}
+    (folder / "deploys.md").write_text("---\nname: deploy-day\n---\nDeploys go out on Mondays now.\n")
+    assert json.loads(run(capsys, "import", str(folder)))["imported"] == 1
+    with Memory(db_path()) as memory:
+        live = [r["text"] for r in memory.db.execute("SELECT text FROM items WHERE key='memory:deploy-day' AND valid_to IS NULL")]
+    assert live == ["Deploys go out on Mondays now."]
+
+
+def test_the_doctor_shows_the_scope_a_moved_repository_keeps(store, tmp_path, monkeypatch):
+    import subprocess
+
+    repo = tmp_path / "service"
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    subprocess.run(["git", "-C", str(repo), "remote", "add", "origin", "git@example.com:team/service.git"], check=True)
+    monkeypatch.setenv("KANERVA_PROJECT_DIR", str(repo))
+    with Memory(db_path()) as memory:
+        first = memory.scope_of()
+        memory.write("Run the suite with make test-all", scope=first, kind="semantic")
+    repo.rename(tmp_path / "renamed")
+    monkeypatch.setenv("KANERVA_PROJECT_DIR", str(tmp_path / "renamed"))
+    text = report()
+    assert first in text and "as its repository was first known" in text and "1 note of this project" in text

@@ -349,6 +349,30 @@ def test_a_key_given_later_does_not_replace_the_one_a_note_has(mem):
     assert mem.get(item).key == "process:deploy"
 
 
+def test_adopting_a_scope_moves_its_notes_and_their_history(mem):
+    moved = mem.write("The API timeout is 60 seconds", scope="old", kind="semantic", at=T0)
+    mem.edit(moved, "The API timeout is 90 seconds")
+    twin = mem.write("Deploys go out on Fridays", scope="old", kind="semantic", at=T0)
+    here = mem.write("Deploys go out on Fridays", scope="new", kind="semantic", at=T0)
+    mem.verdict([moved], scope="old")
+    assert mem.adopt("old", "new") == (1, 1)
+    scopes = {r["id"]: (r["scope"], r["tier"]) for r in mem.db.execute("SELECT id, scope, tier FROM items")}
+    assert scopes[moved] == ("new", "active") and scopes[here] == ("new", "active") and scopes[twin] == ("old", "archive")
+    assert scopes[expand(mem, moved)[1]["id"]] == ("new", "archive")
+    assert moved in [i.id for i in mem.retrieve("what is the API timeout", 100, scope="new").items]
+    assert mem.open_verdict("new") is not None and mem.open_verdict("old") is None
+    assert mem.adopt("new", "new") == (0, 0)
+    assert [(name, count) for name, count, _ in mem.scopes()] == [("new", 2), ("old", 0)]
+
+
+def test_adopting_keeps_one_live_note_under_a_key(mem):
+    older = mem.write("The API timeout is 30 seconds", scope="old", kind="semantic", key="config:timeout", at=T0)
+    newer = mem.write("The API timeout is 60 seconds", scope="new", kind="semantic", key="config:timeout", at=T0 + DAY)
+    assert mem.adopt("old", "new") == (1, 0)
+    assert mem.get(older).superseded and not mem.get(newer).superseded
+    assert mem.db.execute("SELECT superseded_by FROM items WHERE id=?", (older,)).fetchone()[0] == newer
+
+
 def test_tokens_are_handed_out_as_a_list_of_ones_own():
     from kanerva.text import tokenize
 

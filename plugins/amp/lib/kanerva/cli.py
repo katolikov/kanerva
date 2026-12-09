@@ -12,13 +12,12 @@ from pathlib import Path
 
 from .consolidate import consolidate, expand, forget
 from .memory import Memory, open_store
-from .paths import project_scope
 
 
-def _scope(args) -> str | None:
+def _scope(args, mem: Memory) -> str | None:
     if args.all:
         return None
-    return "global" if args.scope == "global" else project_scope()
+    return "global" if args.scope == "global" else mem.scope_of()
 
 
 def export_markdown(mem: Memory, scope: str | None) -> str:
@@ -68,6 +67,37 @@ def read_notes(source: str) -> list[dict]:
             exported = True
             note.update(header.groupdict(), superseded=bool(header["old"]))
     return notes[::-1] if exported else notes  # an export lists the newest note first
+
+
+_FRONT_MATTER = re.compile(r"\A---\n(.*?)\n---\n?(.*)\Z", re.S)
+LONG_NOTE_WORDS = 120  # a file longer than this is read paragraph by paragraph, since a note that fills the budget is never shown
+INDEX_FILE = "MEMORY.md"  # the list of links that Claude Code keeps beside its notes
+
+
+def read_folder(folder: Path) -> list[dict]:
+    """Notes from a folder of Markdown files, such as the one where an agent keeps its own, oldest first.
+
+    A file with a front matter block is one note, kept under the name that block gives it, so reading the folder again
+    replaces a note that changed and does not repeat one that did not. Any other file is read as a list.
+    """
+    notes: list[dict] = []
+    for path in sorted(folder.glob("*.md"), key=lambda p: p.stat().st_mtime):
+        if path.name == INDEX_FILE:
+            continue
+        source = path.read_text(encoding="utf-8", errors="replace")
+        front = _FRONT_MATTER.match(source)
+        if front is None:
+            notes.extend(read_notes(source))
+            continue
+        named = re.search(r"^name:\s*(.+)$", front.group(1), re.M)
+        name = named.group(1).strip().strip("\"'") if named else path.stem
+        whole = " ".join(front.group(2).split())
+        parts = [whole] if len(whole.split()) <= LONG_NOTE_WORDS else [" ".join(p.split()) for p in re.split(r"\n\s*\n", front.group(2))]
+        parts = [part for part in parts if len(part.split()) > 3]
+        for index, part in enumerate(parts):
+            key = f"memory:{name}" if len(parts) == 1 else f"memory:{name}:{index + 1}"
+            notes.append({"text": part, "key": key, "created_at": path.stat().st_mtime})
+    return notes
 
 
 def import_notes(mem: Memory, notes: list[dict], scope: str) -> dict:
@@ -137,8 +167,11 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("export", help="write the notes as Markdown, or as JSON with their dates")
     p.add_argument("path", nargs="?")
     p.add_argument("--json", action="store_true")
-    p = sub.add_parser("import", help="read notes from an export or from any Markdown list")
-    p.add_argument("path", help="a file, or - for standard input")
+    p = sub.add_parser("import", help="read notes from an export, from any Markdown list, or from a folder of notes")
+    p.add_argument("path", help="a file, a folder, or - for standard input")
+    sub.add_parser("scopes", help="list the projects that have notes")
+    p = sub.add_parser("adopt", help="move the notes of another scope into this project")
+    p.add_argument("scope", help="as `kanerva scopes` lists it")
     sub.add_parser("doctor", help="check the setup and report what is wrong")
     sub.add_parser("mcp", help="run the MCP server on stdio")
     sub.add_parser("fetch-model", help="download the MiniLM model for KANERVA_EMBEDDER=minilm")
@@ -165,7 +198,7 @@ def main(argv: list[str] | None = None) -> int:
 
     mem = open_store()
     try:
-        scope = _scope(args)
+        scope = _scope(args, mem)
         if args.command == "stats":
             print(json.dumps(mem.stats(), indent=1))
         elif args.command == "add":
@@ -197,8 +230,25 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 sys.stdout.write(text)
         elif args.command == "import":
-            source = sys.stdin.read() if args.path == "-" else _project_file(args.path).read_text(encoding="utf-8")
-            print(json.dumps(import_notes(mem, read_notes(source), scope or project_scope())))
+            target = None if args.path == "-" else _project_file(args.path)
+            if target is not None and target.is_dir():
+                notes = read_folder(target)
+            else:
+                notes = read_notes(sys.stdin.read() if target is None else target.read_text(encoding="utf-8"))
+            print(json.dumps(import_notes(mem, notes, scope or mem.scope_of())))
+        elif args.command == "scopes":
+            here, listed = mem.scope_of(), mem.scopes()
+            for name, count, newest in listed:
+                day = time.strftime("%Y-%m-%d", time.gmtime(newest))
+                print(f"{name}  {count} live notes, newest {day}{'  (this project)' if name == here else ''}")
+            if here not in {name for name, _, _ in listed}:
+                print(f"{here}  no notes yet  (this project)")
+        elif args.command == "adopt":
+            if args.scope == "global" or args.scope not in {name for name, _, _ in mem.scopes()}:
+                print(f"kanerva: {args.scope} is not a project with notes, see `kanerva scopes`", file=sys.stderr)
+                return 1
+            moved, stayed = mem.adopt(args.scope, scope or mem.scope_of())
+            print(json.dumps({"adopted": moved, "already_there": stayed}))
         mem.commit()
     finally:
         mem.close()

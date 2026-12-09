@@ -30,6 +30,7 @@ from .learning import (
     reach,
     shadow_update,
 )
+from .paths import project
 from .policy import (
     BANDIT_THETA,
     LEXICAL_THETA,
@@ -106,6 +107,7 @@ CREATE INDEX IF NOT EXISTS gate_log_scope ON gate_log(scope, at);
 CREATE TABLE IF NOT EXISTS floor_log (scope TEXT, session TEXT, at REAL NOT NULL, ratio REAL NOT NULL, note_weight REAL NOT NULL, helped INTEGER);
 CREATE INDEX IF NOT EXISTS floor_log_scope ON floor_log(scope, at);
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS projects (identity TEXT PRIMARY KEY, scope TEXT NOT NULL, at REAL NOT NULL);
 """
 
 _WORD = re.compile(r"\w+")
@@ -448,6 +450,57 @@ class Memory:
             self.db.execute("UPDATE items SET key=? WHERE id=?", (before["key"], new))
         self.db.commit()
         return True
+
+    def scope_of(self, cwd: str | None = None) -> str:
+        """The scope of the project at ``cwd``.
+
+        A repository keeps the scope it was first seen with, so its memory follows it when its folder is moved or
+        renamed, and a second clone shares it. Anything else has the scope of its place on disk.
+        """
+        scope, identity = project(cwd)
+        if identity is None:
+            return scope
+        row = self.db.execute("SELECT scope FROM projects WHERE identity=?", (identity,)).fetchone()
+        if row is not None:
+            return row["scope"]
+        self.db.execute("INSERT OR IGNORE INTO projects VALUES (?, ?, ?)", (identity, scope, time.time()))
+        return scope
+
+    def adopt(self, old: str, new: str, at: float | None = None) -> tuple[int, int]:
+        """Move the notes of scope ``old`` into ``new``. Returns how many live notes moved, and how many stayed behind.
+
+        A note stays behind, archived, when ``new`` already holds the same words. Where both scopes had a live note
+        under one key, the newer one supersedes the other, as a write with that key would. History moves along, and so
+        does what ``old`` had learned about its prompts. A repository that was known by ``old`` is known by ``new`` after.
+        """
+        if old == new:
+            return 0, 0
+        now = time.time() if at is None else at
+        live = "tier='active' AND valid_to IS NULL"
+        twins = {r["id"] for r in self.db.execute(
+            f"SELECT id FROM items WHERE scope=? AND {live} AND digest IN (SELECT digest FROM items WHERE scope=? AND {live})", (old, new))}
+        rows = self.db.execute(f"SELECT id, {live} AS live FROM items WHERE scope=?", (old,)).fetchall()
+        moved = sum(1 for r in rows if r["live"] and r["id"] not in twins)
+        self.db.executemany("UPDATE items SET tier='archive' WHERE id=?", [(i,) for i in twins])
+        self.db.executemany("UPDATE items SET scope=? WHERE id=?", [(new, r["id"]) for r in rows if r["id"] not in twins])
+        twice = f"SELECT key FROM items WHERE scope=? AND {live} AND key IS NOT NULL GROUP BY key HAVING count(*) > 1"
+        for row in self.db.execute(twice, (new,)).fetchall():
+            ids = [r["id"] for r in self.db.execute(
+                f"SELECT id FROM items WHERE scope=? AND key=? AND {live} ORDER BY confirmed_at DESC, id DESC", (new, row["key"]))]
+            self.db.executemany("UPDATE items SET valid_to=?, superseded_by=? WHERE id=?", [(now, ids[0], i) for i in ids[1:]])
+        for table in ("verdicts", "gate_log", "floor_log", "projects"):
+            self.db.execute(f"UPDATE {table} SET scope=? WHERE scope=?", (new, old))
+        self.db.commit()
+        self._matrix_cache.clear()
+        return moved, len(twins)
+
+    def scopes(self) -> list[tuple[str, int, float | None]]:
+        """Every scope with its number of live notes and the time of its newest one, the newest scope first."""
+        rows = self.db.execute(
+            "SELECT scope, sum(tier='active' AND valid_to IS NULL) AS n, max(created_at) AS newest FROM items"
+            " GROUP BY scope ORDER BY newest DESC"
+        )
+        return [(r["scope"], int(r["n"] or 0), r["newest"]) for r in rows]
 
     def refresh_hazards(self, now: float) -> dict[str, HazardPosterior]:
         """Recompute the per-class Gamma posteriors from the version history in the store."""
