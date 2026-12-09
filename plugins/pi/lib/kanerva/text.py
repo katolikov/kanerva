@@ -75,6 +75,12 @@ def split_identifier(word: str) -> list[str]:
 
 def tokenize(text: str) -> list[str]:
     """Lower-cased word tokens, with code identifiers also split into their parts."""
+    return list(_tokens(text))
+
+
+@lru_cache(maxsize=4096)
+def _tokens(text: str) -> tuple[str, ...]:
+    """One search reads the tokens of a candidate several times: for its stems, its hashed words and its features."""
     out: list[str] = []
     for word in _WORD.findall(text):
         lower = word.lower()
@@ -84,7 +90,7 @@ def tokenize(text: str) -> list[str]:
             out.extend(parts)
         for run in _CJK.findall(word):  # no spaces between words in these scripts, so index character pairs
             out.extend(run[i:i + 2] for i in range(len(run) - 1))
-    return out
+    return tuple(out)
 
 
 def content_terms(text: str) -> list[str]:

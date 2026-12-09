@@ -328,3 +328,11 @@ def test_restore_leaves_the_history_of_an_edit_where_it_is(mem):
     earlier = expand(mem, item)[1]["id"]
     assert mem.restore([earlier]) == 0
     assert [i.id for i in mem.list_items()] == [item]
+
+
+def test_tokens_are_handed_out_as_a_list_of_ones_own():
+    from kanerva.text import tokenize
+
+    first = tokenize("parseHTTPResponse failed twice")
+    first.append("changed")
+    assert tokenize("parseHTTPResponse failed twice") == ["parsehttpresponse", "parse", "http", "response", "failed", "twice"]

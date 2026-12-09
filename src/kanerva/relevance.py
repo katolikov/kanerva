@@ -6,8 +6,10 @@ fitted on development data by ``experiments/fit_relevance.py`` and shipped in ``
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
+import os
 import re
 from dataclasses import dataclass
 from functools import lru_cache
@@ -15,6 +17,7 @@ from pathlib import Path
 
 import numpy as np
 
+from .paths import home
 from .text import STOPWORDS, content_terms, light_stem, tokenize
 
 _ENTITY = re.compile(r"\b[A-Z][A-Za-z0-9_\-]+")
@@ -282,11 +285,44 @@ def load_model(name: str) -> RelevanceModel | TreeModel | None:
     source = Path(path) if path else MODEL_PATH
     if not source.exists():
         return None
-    models = json.loads(source.read_text())
+    raw = source.read_bytes()
+    kept = home() / "cache" / f"relevance-{hashlib.sha1(raw).hexdigest()[:12]}-{name}.npz"
+    model = _kept_trees(kept)
+    if model is not None:
+        return model
+    models = json.loads(raw)
     if name not in models:
         return None
     data = models[name]
-    return TreeModel.from_json(data) if data.get("kind") == "trees" else RelevanceModel.from_json(data)
+    if data.get("kind") != "trees":
+        return RelevanceModel.from_json(data)
+    model = TreeModel.from_json(data)
+    _keep_trees(kept, model)
+    return model
+
+
+_TREE_ARRAYS = ("feature", "threshold", "left", "right", "value")
+
+
+def _kept_trees(path: Path) -> TreeModel | None:
+    """A tree model as ``_keep_trees`` left it. Reading the arrays takes a tenth of the time that parsing the model file does."""
+    try:
+        with np.load(path, allow_pickle=False) as kept:
+            arrays = [kept[name] for name in _TREE_ARRAYS]
+            return TreeModel(*arrays, float(kept["baseline"]), int(kept["depth"]), tuple(str(u) for u in kept["use"]))
+    except (OSError, KeyError, ValueError):
+        return None
+
+
+def _keep_trees(path: Path, model: TreeModel) -> None:
+    """Keep the arrays of a tree model under the hash of the file they came from. A folder that cannot be written is no error."""
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        partial = path.with_name(f"{path.stem}.{os.getpid()}.npz")
+        np.savez(partial, baseline=model.baseline, depth=model.depth, use=np.array(model.use), **{n: getattr(model, n) for n in _TREE_ARRAYS})
+        os.replace(partial, path)
+    except OSError:
+        pass
 
 
 def stems(text: str) -> set[str]:
