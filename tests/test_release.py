@@ -182,3 +182,18 @@ def test_a_launch_that_cannot_start_offline_is_tried_with_the_network(tmp_path):
 def test_a_hook_that_cannot_start_stays_quiet(tmp_path):
     done, calls = run_with_uv(tmp_path, "hook", offline_fails=True, stdin="not json")
     assert done.returncode == 0 and done.stdout == "" and done.stderr == "" and len(calls) == 2
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX shell")
+def test_the_launcher_falls_back_to_an_interpreter_named_python(tmp_path):
+    import shutil
+
+    tools = tmp_path / "bin"
+    tools.mkdir()
+    (tools / "dirname").symlink_to(shutil.which("dirname"))
+    (tools / "python").write_text(f'#!/bin/sh\nexec "{sys.executable}" "$@"\n')
+    (tools / "python").chmod(0o755)
+    env = {"PATH": str(tools), "HOME": str(tmp_path), "KANERVA_HOME": str(tmp_path / "home"), "KANERVA_EMBEDDER": "off"}
+    script = ROOT / "plugins" / "claude-code" / "scripts" / "run.sh"
+    done = subprocess.run([shutil.which("sh"), str(script), "add", "we deploy on fridays"], cwd=tmp_path, env=env, capture_output=True, text=True, timeout=120)
+    assert done.returncode == 0 and done.stdout.strip() == "1", done.stderr
