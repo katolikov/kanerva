@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import importlib.util
+import math
 import os
 import shutil
 import sqlite3
 import time
+from dataclasses import replace
 
 import numpy as np
 
@@ -15,7 +17,10 @@ from .paths import db_path, project, repository_root
 
 EMBEDDERS = ("minilm", "multilingual", "static", "off")
 LEARN_VALUES = ("auto", "1", "shadow", "0")
-NUMBERS = {"KANERVA_SESSION_BUDGET": int, "KANERVA_PROMPT_BUDGET": int, "KANERVA_FILE_BUDGET": int, "KANERVA_MIN_WEIGHT": float}
+NUMBERS = {
+    "KANERVA_SESSION_BUDGET": int, "KANERVA_PROMPT_BUDGET": int, "KANERVA_FILE_BUDGET": int, "KANERVA_MIN_WEIGHT": float,
+    "KANERVA_GATE_SHIFT": float,
+}
 NOTE_CHARS = 90  # of a note in the table of ``explain``
 
 
@@ -144,7 +149,7 @@ def report(cwd: str | None = None) -> str:
         "Vectors": "",
         "Injection": (
             f"{hooks.PROMPT_BUDGET} tokens a prompt, {hooks.SESSION_BUDGET} at session start, {hooks.FILE_BUDGET} a file, "
-            f"gate {'on' if hooks.GATE else 'off'}, weight floor {hooks.MIN_WEIGHT:g}"
+            f"gate {'off' if not hooks.GATE else f'on, moved by {hooks.GATE_SHIFT:+g}' if hooks.GATE_SHIFT else 'on'}, weight floor {hooks.MIN_WEIGHT:g}"
         ),
         "Learning": "off" if mode == "0" else f"{mode}: no verdicts yet" if mode in ("auto", "1") else "verdicts are recorded and nothing acts on them",
         "Wrap-up": "on" if hooks.WRAPUP and not hooks.headless() else "off",
@@ -197,6 +202,13 @@ def explain(prompt: str, cwd: str | None = None, top: int = 12) -> str:
         else:
             lines.append(f"Gate     closed: the store looks unable to answer, at {margin:+.2f} against a threshold of {shift:+.2f}")
         budget = hooks.PROMPT_BUDGET - mem.count_tokens(hooks.PROMPT_HEADER)
+        if closed and not probe:
+            closed_tuning, mem.tuning = mem.tuning, replace(mem.tuning, shift=margin, probe=0.0)
+            opened = mem.select(prepared, budget, record=False, min_weight=hooks.MIN_WEIGHT, gated=True)
+            mem.tuning = closed_tuning
+            setting = math.floor((hooks.GATE_SHIFT + margin - shift) * 10) / 10
+            brings = f"{len(opened.items)} notes, {opened.tokens} tokens" if opened.items else "nothing, since every candidate is under the weight floor"
+            lines.append(f"         KANERVA_GATE_SHIFT={setting:g} or lower opens it for this prompt, which brings {brings}")
         result = mem.select(prepared, budget, record=False, min_weight=hooks.MIN_WEIGHT, gated=hooks.GATE)
         shown = {item.id for item in result.items}
         floor = hooks.MIN_WEIGHT * (PROBE_FLOOR if probe else mem.tuning.floor)

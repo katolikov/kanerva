@@ -12,6 +12,7 @@ import os
 import re
 import sys
 import time
+from dataclasses import replace
 
 from .consolidate import consolidate
 from .learning import Tuning, learning_on, tuning
@@ -31,6 +32,7 @@ SESSION_BUDGET = _setting("KANERVA_SESSION_BUDGET", 400)
 PROMPT_BUDGET = _setting("KANERVA_PROMPT_BUDGET", 600)
 MIN_WEIGHT = _setting("KANERVA_MIN_WEIGHT", 0.02, float)
 GATE = os.environ.get("KANERVA_GATE", "1") != "0"  # say nothing when the store looks unable to answer the prompt
+GATE_SHIFT = _setting("KANERVA_GATE_SHIFT", 0.0, float)  # moves the gate's threshold: below zero it speaks more often, above zero less
 FILE_BUDGET = _setting("KANERVA_FILE_BUDGET", 150)  # tokens of notes when a session first touches a file
 FILE_SESSION_BUDGET = 8 * FILE_BUDGET
 REEMBED_AT_START = 32
@@ -115,6 +117,7 @@ def _open(cwd: str | None, embed: bool = True) -> tuple[Memory, str]:
     scope = mem.scope_of(cwd)
     mem.config = mem.config.with_(use_bandit=False, learn=False, item_lift=LEARN == "1" or (LEARN == "auto" and learning_on(mem.db, scope)))
     mem.tuning = tuning(mem.db, scope, WRAPUP and not headless()) if LEARN in ("auto", "1") else Tuning()
+    mem.tuning = replace(mem.tuning, shift=mem.tuning.shift + GATE_SHIFT)
     mem.db.executescript(_SESSION_SCHEMA)
     return mem, scope
 

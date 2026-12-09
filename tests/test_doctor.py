@@ -204,6 +204,41 @@ def test_a_folder_of_notes_is_read_file_by_file(store, tmp_path, capsys):
     assert live == ["Deploys go out on Mondays now."]
 
 
+QUIET = "please tidy the listens helper in the port module"
+
+
+def quiet_store():
+    remember(*(f"Service {name} listens on port {8000 + index}" for index, name in enumerate(["alpha", "beta", "gamma", "delta"])))
+
+
+def test_the_gate_can_be_moved_to_speak_more(store, monkeypatch):
+    quiet_store()
+    event = {"session_id": "s", "cwd": CWD, "prompt": QUIET}
+    assert hooks.handle("prompt", event) == ""
+    monkeypatch.setattr(hooks, "GATE_SHIFT", -20.0)
+    assert "listens on port" in hooks.handle("prompt", event)
+    assert "gate on, moved by -20" in report()
+
+
+def test_explain_names_the_setting_that_opens_the_gate(store, monkeypatch):
+    quiet_store()
+    hint = next(line for line in explain(QUIET).splitlines() if "KANERVA_GATE_SHIFT=" in line)
+    setting = float(hint.split("KANERVA_GATE_SHIFT=")[1].split()[0])
+    notes = int(hint.split("which brings ")[1].split()[0])
+    assert setting < 0 and notes > 0
+    monkeypatch.setattr(hooks, "GATE_SHIFT", setting)
+    context = hooks.handle("prompt", {"session_id": "s", "cwd": CWD, "prompt": QUIET})
+    assert len(context.splitlines()) == notes + 1
+    assert "Gate     open" in explain(QUIET)
+    monkeypatch.setattr(hooks, "GATE_SHIFT", setting + 0.2)
+    assert hooks.handle("prompt", {"session_id": "t", "cwd": CWD, "prompt": QUIET}) == ""
+
+
+def test_the_doctor_names_a_gate_shift_it_cannot_read(store, monkeypatch):
+    monkeypatch.setenv("KANERVA_GATE_SHIFT", "wide")
+    assert "KANERVA_GATE_SHIFT=wide is not a number" in report()
+
+
 def test_the_doctor_shows_the_scope_a_moved_repository_keeps(store, tmp_path, monkeypatch):
     import subprocess
 
