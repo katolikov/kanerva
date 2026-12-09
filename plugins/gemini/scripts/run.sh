@@ -34,8 +34,10 @@ run() {
     [ -z "$marker" ] || rm -f "$marker"
     # shellcheck disable=SC2086
     uv run --quiet --no-project --with 'numpy>=1.26' $extras python -m kanerva "$@"
-  else
+  elif command -v python3 >/dev/null 2>&1; then
     python3 -m kanerva "$@"
+  else
+    python -m kanerva "$@"  # where the interpreter has no other name, as on Windows
   fi
 }
 
