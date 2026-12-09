@@ -271,3 +271,23 @@ def test_prompts_no_verdict_can_reach_are_dropped(store):
     assert memory.get(note) is not None
     memory.close()
     assert left == 1 and linked == ["new"]
+
+
+def test_learning_rows_that_nothing_reads_are_dropped(store):
+    event("stop")
+    memory = Memory(db_path())
+    scope = project_scope(CWD)
+    memory.db.executemany("INSERT INTO gate_log VALUES (?, ?, 's', ?, 0.5, 1.0, 1.0, '[1.0]', 1)", [(n, scope, float(n)) for n in range(1, 231)])
+    memory.db.executemany("INSERT INTO gate_log VALUES (?, ?, 's', ?, 0.5, 1.0, 2.0, '[1.0]', NULL)", [(n, scope, float(n)) for n in range(231, 236)])
+    memory.db.executemany("INSERT INTO floor_log VALUES (?, 's', ?, 1.0, 1.0, 1)", [(scope, float(n)) for n in range(1, 231)])
+    memory.db.executemany("INSERT INTO verdicts (item_id, scope, at, helped, taken) VALUES (NULL, ?, ?, 0, ?)", [(scope, 1.0, 1), ("project:another", 2.0, 0)])
+    memory.close()
+    event("stop")
+    memory = Memory(db_path())
+    judged = [r[0] for r in memory.db.execute("SELECT retrieval_id FROM gate_log WHERE helped IS NOT NULL ORDER BY retrieval_id")]
+    waiting = memory.db.execute("SELECT count(*) FROM gate_log WHERE helped IS NULL").fetchone()[0]
+    floors = memory.db.execute("SELECT count(*), min(at) FROM floor_log").fetchone()
+    verdicts = [r[0] for r in memory.db.execute("SELECT taken FROM verdicts")]
+    memory.close()
+    assert judged == list(range(31, 231)) and waiting == 5
+    assert tuple(floors) == (200, 31.0) and verdicts == [0]
