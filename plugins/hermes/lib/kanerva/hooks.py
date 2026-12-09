@@ -15,7 +15,7 @@ import time
 from dataclasses import replace
 
 from .consolidate import consolidate
-from .learning import Tuning, learning_on, tuning
+from .learning import GATE_WINDOW, Tuning, learning_on, tuning
 from .memory import Memory, open_store
 from .paths import project_root
 
@@ -170,6 +170,13 @@ def drop_old_sessions(mem: Memory) -> None:
     mem.db.execute("DELETE FROM session_retrievals WHERE retrieval_id IN (SELECT id FROM retrievals WHERE at < ?)", (old,))
     mem.db.execute("DELETE FROM session_credits WHERE at < ?", (old,))
     mem.db.execute("DELETE FROM retrievals WHERE at < ?", (old,))
+    mem.db.execute("DELETE FROM verdicts WHERE taken = 1 AND at < ?", (old,))
+    for table, row in (("gate_log", "retrieval_id"), ("floor_log", "rowid")):  # learning reads the newest rows of a project and no others
+        mem.db.execute(
+            f"DELETE FROM {table} WHERE helped IS NOT NULL AND at < ? AND {row} NOT IN (SELECT {row} FROM {table} AS kept"
+            f" WHERE kept.scope IS {table}.scope AND kept.helped IS NOT NULL ORDER BY kept.at DESC LIMIT {GATE_WINDOW})",
+            (old,),
+        )
 
 
 def wrapup_request(mem: Memory, session: str, payload: dict) -> str:
