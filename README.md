@@ -108,6 +108,8 @@ kanerva doctor                              # the store, this project's notes, t
 kanerva explain "how do I run the tests?"   # what this prompt would bring here: the gate's decision, and each candidate's weight
 ```
 
+The gate is cautious with prompts in plain words. When it holds notes back, `explain` names the value of `KANERVA_GATE_SHIFT` that would have let them through. On plain questions about 20 repositories, a shift of `-3` brought the needed note on 235 of 480 questions against 127, at 85 tokens a prompt against 31. It also speaks more often on prompts that have nothing to do with the project, which is what the gate is there to prevent, so the default stays where it is.
+
 ### Bring notes along
 
 ```bash
@@ -176,6 +178,7 @@ Everything is optional.
 | `KANERVA_SESSION_BUDGET` | `400` | Tokens injected at session start. |
 | `KANERVA_FILE_BUDGET` | `150` | Tokens of notes per file. `0` turns file notes off. |
 | `KANERVA_GATE` | on | `0` injects on every prompt. |
+| `KANERVA_GATE_SHIFT` | `0` | Moves the gate. Below zero it speaks more often, above zero less. `kanerva explain` names the value a prompt needs. |
 | `KANERVA_MIN_WEIGHT` | `0.02` | Skip notes below this estimated probability of being needed. |
 | `KANERVA_HOME` | `~/.kanerva` | Where the database lives. |
 | `KANERVA_CONSOLIDATE` | off | `1` merges near-duplicate notes on compaction. Merges can be undone. |
