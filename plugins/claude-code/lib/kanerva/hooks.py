@@ -191,10 +191,14 @@ def opening_notes(mem: Memory, session: str, scope: str, source: str, skip: tupl
 
 
 def mark_start(mem: Memory, session: str, source: str) -> None:
-    """Note that a session started, so that its next prompt brings the opening notes."""
+    """Note that a session started, so that its next prompt brings the opening notes.
+
+    A cleared session has nothing left of them, and its next prompt comes well after the clear, so there they are due at once.
+    """
+    again = ", opened = NULL" if source == "clear" else ""
     mem.db.execute(
         "INSERT INTO session_starts (session, source, started) VALUES (?, ?, ?)"
-        " ON CONFLICT(session) DO UPDATE SET source = excluded.source, started = excluded.started",
+        f" ON CONFLICT(session) DO UPDATE SET source = excluded.source, started = excluded.started{again}",
         (session, source, time.time()),
     )
 
@@ -426,6 +430,9 @@ def on_prompt(mem: Memory, session: str, scope: str, prompt: str, with_start: bo
 
     ``with_start`` is for a host whose notes cannot be taken back once given. There the opening notes wait for the first
     prompt, so that a session whose first words ask for no memory gets none.
+
+    A slash command is the host's own and gives nothing to search by, so it brings the opening notes at most. What follows
+    its name is still the user's, and can ask for a session without memory.
     """
     mem.settle_pause_request(scope, session, since=time.time() - PAUSE_REQUEST_SECONDS)
     mem.saw_prompt(scope, session)
@@ -442,7 +449,7 @@ def on_prompt(mem: Memory, session: str, scope: str, prompt: str, with_start: bo
     if wants_fresh(prompt):  # words that may ask for a session without memory: the agent can tell, and no note reaches it meanwhile
         return FRESH_NOTICE if has_notes(mem, scope) else ""
     source = start_due(mem, session) if with_start else None
-    if len(prompt.strip()) < MIN_PROMPT_CHARS:
+    if prompt.lstrip().startswith("/") or len(prompt.strip()) < MIN_PROMPT_CHARS:
         return opening_notes(mem, session, scope, source) if source else ""
     notes, ids = _inject(mem, session, prompt, scope, PROMPT_BUDGET, prompt_header(), GATE)
     opening = opening_notes(mem, session, scope, source, tuple(ids)) if source else ""
@@ -477,8 +484,6 @@ def handle(event: str, payload: dict) -> str:
             return opening_notes(mem, session, scope, source)
         if event == "prompt":
             prompt = str(payload.get("prompt", ""))
-            if prompt.lstrip().startswith("/"):
-                return ""
             return on_prompt(mem, session, scope, prompt, bool(payload.get("start_with_prompt")))
         if event == "tool":
             tool, tool_input = str(payload.get("tool_name", "")), payload.get("tool_input") or {}

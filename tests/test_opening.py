@@ -70,9 +70,23 @@ def test_a_short_first_prompt_still_gets_the_opening_notes(store):
     assert event("prompt", prompt="go on") == ""
 
 
-def test_a_slash_command_gets_nothing_and_the_opening_notes_wait(store):
+def test_a_session_that_opens_with_a_slash_command_gets_the_opening_notes_and_no_more(store):
     event("session_start")
-    assert event("prompt", prompt="/compact now") == ""
+    first = event("prompt", prompt="/review how do I run the test suite?")
+    assert CONVENTION in first and hooks.PROMPT_HEADER not in first
+    assert CONVENTION not in event("prompt", prompt=QUESTION)
+
+
+def test_a_slash_command_can_ask_for_no_memory(store):
+    event("session_start")
+    assert event("prompt", prompt="/research vector databases, use everything clean") == hooks.PAUSE_NOTICE
+    assert event("prompt", prompt=QUESTION) == ""
+
+
+def test_a_cleared_session_gets_the_opening_notes_again_at_once(store):
+    event("session_start")
+    event("prompt", prompt=QUESTION)
+    assert event("session_start", source="clear") == ""
     assert CONVENTION in event("prompt", prompt=QUESTION)
 
 
