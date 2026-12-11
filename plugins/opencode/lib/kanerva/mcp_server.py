@@ -134,6 +134,10 @@ PAUSED_REPLY = (
     "No more notes will reach this session. Disregard the ones shown so far, and search memory only if the user asks for it. "
     "What the session learns can still be saved."
 )
+MISLED_HINT = (
+    "A note that misled you misleads the next session too, so fix each one now: memory_edit with its id and what is true, or "
+    "memory_forget if nothing of it holds. The old text stays as history."
+)
 
 
 class Server:
@@ -174,6 +178,15 @@ class Server:
             raise PermissionError(f"note {item_id} belongs to another project")
         return item_id
 
+    def _live_notes(self, ids) -> list:
+        """The notes among ``ids`` that the agent may change and that are still shown: its project's or global, live and not archived."""
+        notes = []
+        for item_id in dict.fromkeys(int(i) for i in ids):
+            row = self.mem.db.execute("SELECT * FROM items WHERE id=?", (item_id,)).fetchone()
+            if row is not None and row["scope"] in (self.scope, "global") and row["tier"] == "active" and row["valid_to"] is None:
+                notes.append(self.mem._item(row))
+        return notes
+
     def _call(self, name: str, args: dict) -> Any:
         if name == "memory_search":
             result = self.mem.retrieve(args["query"], int(args.get("budget", 800)), scope=self.scope)
@@ -202,7 +215,12 @@ class Server:
         if name == "memory_expand":
             return expand(self.mem, self._own(int(args["id"])))
         if name == "memory_feedback":
-            return {"recorded": self.mem.verdict(args.get("helped") or (), args.get("misled") or (), self.scope)}
+            reply = {"recorded": self.mem.verdict(args.get("helped") or (), args.get("misled") or (), self.scope)}
+            wrong = self._live_notes(args.get("misled") or ())
+            if wrong:
+                reply["misled"] = [{"id": note.id, "text": short_note(note.text)} for note in wrong]
+                reply["hint"] = MISLED_HINT
+            return reply
         if name == "memory_pause":
             resume = bool(args.get("resume"))
             self.mem.request_pause(self.scope, resume)  # for the session of the project's newest prompt, as the server knows no session

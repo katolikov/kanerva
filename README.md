@@ -20,6 +20,7 @@ Coding agents start every session from zero. You explain the test command again,
 - **Notes about the file at hand.** When a session first opens a file, the notes that name it come along.
 - **Private by default.** One SQLite file in your home folder. No account, no cloud, no API key. Known key and token formats are redacted before anything is stored. The only download is the embedding model and its runtime, once, and you can turn that off.
 - **No LLM of its own.** Nothing calls a model on write or read, so memory costs you the tokens it injects, plus one short turn of your own agent when a session with real work ends. You can [turn that off](#session-wrap-up).
+- **Corrects itself.** When a note misleads your agent, or you correct something a note said, your agent is asked to fix that note in the same turn, so the next session does not meet it again.
 - **Learns from your agent.** At the end of a session with real work or research, your agent says which notes helped and which misled it. Kanerva learns from that per project and across projects. So far this has shown no measurable gain or harm, and `KANERVA_LEARN=0` turns it off.
 - **Fits your tools.** Plugins for Claude Code, Codex, OpenCode, Copilot CLI and more, plus an MCP server for everything else. The [table](#install) says which ones have been run.
 

@@ -160,4 +160,5 @@ def test_the_doctor_counts_the_sessions_with_memory_off(store):
 def test_explain_says_what_a_prompt_asks_of_memory(store):
     assert doctor.explain("Research this again. Use everything clean.", CWD).startswith("This prompt asks for a session without memory")
     assert "Asks     for a fresh start" in doctor.explain("Let's start from scratch on the test suite report.", CWD)
+    assert "Asks     the agent to fix the note" in doctor.explain("No, that's wrong: the test suite runs with make check.", CWD)
     assert "Asks" not in doctor.explain(QUESTION, CWD)
