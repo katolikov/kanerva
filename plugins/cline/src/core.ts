@@ -82,10 +82,13 @@ export const cliRunner =
           failed = true
           otherwise()
         }
+        // A process group of its own: OpenCode 2.2 ends a tool call with SIGTERM to its group, which took the hook of that call with it.
         const process_ = spawn(program, [...args, "hook-raw", event], {
           stdio: ["pipe", "pipe", "ignore"],
           env: { ...process.env, ...launch.environment },
           cwd: launch.cwd,
+          detached: process.platform !== "win32",
+          windowsHide: true,
         })
         child = process_
         let out = ""

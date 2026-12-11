@@ -28,7 +28,7 @@ Or point your config at a checkout:
 ## What you get
 
 - **Context on every request.** Notes from earlier sessions are added to the system prompt, for the session and for each prompt.
-- **Notes about files.** When a session first reads or edits a file, notes that name it are held for the next model request. Unit tests cover this, and it has not been run in a live session.
+- **Notes about files.** When a session first reads or edits a file, notes that name it are held for the next model request. Run on 2.2.4 with a stub model, where they arrive one request after the file is read.
 - **Automatic capture.** Edits, test commands and compaction summaries are stored as you work. Secrets are redacted first.
 - **Nine tools.** `memory_search`, `memory_remember`, `memory_expand`, `memory_edit`, `memory_forget`, `memory_restore`, `memory_feedback`, `memory_maintain` and `memory_stats` are available to the model with no MCP setup.
 
