@@ -169,7 +169,7 @@ class Server:
             return {
                 "retrieval_id": result.retrieval_id,
                 "tokens": result.tokens,
-                "memories": [{"id": i.id, "text": i.text, "superseded": i.superseded} for i in result.items],
+                "memories": [{"id": i.id, "written": i.written, "text": i.text, "superseded": i.superseded} for i in result.items],
             }
         if name == "memory_remember":
             scope = "global" if args.get("scope") == "global" else self.scope

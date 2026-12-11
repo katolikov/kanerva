@@ -11,7 +11,7 @@ import time
 from pathlib import Path
 
 from .consolidate import consolidate, expand, forget
-from .memory import Memory, open_store
+from .memory import Memory, day, open_store
 
 
 def _scope(args, mem: Memory) -> str | None:
@@ -239,8 +239,7 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "scopes":
             here, listed = mem.scope_of(), mem.scopes()
             for name, count, newest in listed:
-                day = time.strftime("%Y-%m-%d", time.gmtime(newest))
-                print(f"{name}  {count} live notes, newest {day}{'  (this project)' if name == here else ''}")
+                print(f"{name}  {count} live notes, newest {day(newest)}{'  (this project)' if name == here else ''}")
             if here not in {name for name, _, _ in listed}:
                 print(f"{here}  no notes yet  (this project)")
         elif args.command == "adopt":

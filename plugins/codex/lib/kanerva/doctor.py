@@ -201,7 +201,7 @@ def explain(prompt: str, cwd: str | None = None, top: int = 12) -> str:
             lines.append(f"Gate     closed at {margin:+.2f} against {shift:+.2f}, but this prompt is one of the few probed for a verdict")
         else:
             lines.append(f"Gate     closed: the store looks unable to answer, at {margin:+.2f} against a threshold of {shift:+.2f}")
-        budget = hooks.PROMPT_BUDGET - mem.count_tokens(hooks.PROMPT_HEADER)
+        budget = hooks.PROMPT_BUDGET - mem.count_tokens(hooks.prompt_header())
         if closed and not probe:
             closed_tuning, mem.tuning = mem.tuning, replace(mem.tuning, shift=margin, probe=0.0)
             opened = mem.select(prepared, budget, record=False, min_weight=hooks.MIN_WEIGHT, gated=True)

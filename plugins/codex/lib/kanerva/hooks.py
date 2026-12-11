@@ -42,7 +42,8 @@ LEARN = os.environ.get("KANERVA_LEARN", "auto")
 CONSOLIDATE_ON_COMPACT = os.environ.get("KANERVA_CONSOLIDATE") == "1"
 WRAPUP = os.environ.get("KANERVA_WRAPUP") != "0"
 MAX_CONTEXT_CHARS = 9500  # Claude Code truncates injected strings at 10,000 characters
-PROMPT_HEADER = "Possibly relevant notes from earlier sessions:"
+PROMPT_HEADER = "Possibly relevant notes from earlier sessions"
+START_HEADER = "Relevant notes from earlier sessions"
 
 WRAPUP_EDITS = 3  # below this, with no test run and few commands, a session counts as trivial
 WRAPUP_COMMANDS = 12
@@ -120,6 +121,19 @@ def _open(cwd: str | None, embed: bool = True) -> tuple[Memory, str]:
     mem.tuning = replace(mem.tuning, shift=mem.tuning.shift + GATE_SHIFT)
     mem.db.executescript(_SESSION_SCHEMA)
     return mem, scope
+
+
+def today() -> str:
+    return time.strftime("%Y-%m-%d")
+
+
+def start_header(source: str) -> str:
+    """Says what the dates are. A note's date beside no other is easily read as today's, and then written into new work."""
+    return f"{START_HEADER} ({source}), each with its id and the day it was written (today is {today()}):"
+
+
+def prompt_header() -> str:
+    return f"{PROMPT_HEADER}, each with the day it was written (today is {today()}):"
 
 
 def format_context(result, header: str) -> str:
@@ -340,13 +354,12 @@ def handle(event: str, payload: dict) -> str:
             mem.reembed(limit=REEMBED_AT_START)  # notes from a process that started before the model arrived
             source = payload.get("source", "startup")
             query = "project conventions decisions commands architecture bugs"
-            return _inject(mem, session, query, scope, SESSION_BUDGET,
-                           f"Relevant notes from earlier sessions ({source}); each line shows its id and date:", opening=True)
+            return _inject(mem, session, query, scope, SESSION_BUDGET, start_header(source), opening=True)
         if event == "prompt":
             prompt = str(payload.get("prompt", ""))
             if len(prompt.strip()) < 8 or prompt.lstrip().startswith("/"):
                 return ""
-            return _inject(mem, session, prompt, scope, PROMPT_BUDGET, PROMPT_HEADER, GATE)
+            return _inject(mem, session, prompt, scope, PROMPT_BUDGET, prompt_header(), GATE)
         if event == "tool":
             tool, tool_input = str(payload.get("tool_name", "")), payload.get("tool_input") or {}
             on_tool(mem, session, scope, tool, tool_input, payload.get("tool_response"), payload.get("cwd"))
