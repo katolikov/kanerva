@@ -14,6 +14,7 @@ import sys
 import time
 from dataclasses import replace
 
+from . import guide
 from .consolidate import consolidate
 from .intent import corrects, wants_fresh, wants_pause, wants_resume
 from .learning import GATE_WINDOW, Tuning, learning_on, tuning
@@ -466,6 +467,7 @@ def handle(event: str, payload: dict) -> str:
     try:
         if event == "session_start":
             mem.reembed(limit=REEMBED_AT_START)  # notes from a process that started before the model arrived
+            guide.keep()
             source = str(payload.get("source") or "startup")
             if payload.get("start_with_prompt") and source != "compact":  # after a compaction the agent works on, with no prompt to wait for
                 mark_start(mem, session, source)

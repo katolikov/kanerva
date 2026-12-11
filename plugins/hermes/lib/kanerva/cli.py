@@ -173,6 +173,8 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("adopt", help="move the notes of another scope into this project")
     p.add_argument("scope", help="as `kanerva scopes` lists it")
     sub.add_parser("doctor", help="check the setup and report what is wrong")
+    p = sub.add_parser("usage", help="print the guide that tells an agent how to use memory")
+    p.add_argument("--path", action="store_true", help="print where a copy of it is kept, for an instruction file to name")
     sub.add_parser("mcp", help="run the MCP server on stdio")
     sub.add_parser("fetch-model", help="download the MiniLM model for KANERVA_EMBEDDER=minilm")
     sub.add_parser("reembed", help="add vectors from the current embedder to notes that lack them")
@@ -194,6 +196,18 @@ def main(argv: list[str] | None = None) -> int:
         from .doctor import explain
 
         print(explain(args.prompt, top=args.top))
+        return 0
+    if args.command == "usage":
+        from . import guide
+
+        if not args.path:
+            sys.stdout.write(guide.text())
+            return 0
+        kept = guide.keep()
+        if kept is None:
+            print(f"kanerva: {guide.kept_path()} could not be written", file=sys.stderr)
+            return 1
+        print(kept)
         return 0
 
     mem = open_store()

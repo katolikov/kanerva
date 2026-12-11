@@ -9,7 +9,7 @@ import sys
 import time
 from typing import Any, Callable
 
-from . import __version__
+from . import __version__, guide
 from .consolidate import consolidate, expand, forget
 from .memory import Memory, _user_embedder, open_store
 from .paths import db_path
@@ -24,7 +24,10 @@ _SENTENCE = re.compile(r"(?<=[.!?])\s+")
 
 TOOLS: dict[str, dict] = {
     "memory_search": {
-        "description": "Retrieve the memories most useful for a query under a token budget.",
+        "description": (
+            "Retrieve the memories most useful for a query under a token budget. Call it first, before you read or search the "
+            "project, when the question is how something is done or was decided here."
+        ),
         "inputSchema": {
             "type": "object",
             "properties": {"query": {"type": "string"}, "budget": {"type": "integer", "default": 800}},
@@ -35,7 +38,7 @@ TOOLS: dict[str, dict] = {
         "description": (
             "Store a durable fact, decision, convention or bug lesson. Give a stable `key` such as "
             "'cmd:test' or 'config:db-url' when the fact may change later: a new write with the same key "
-            "supersedes the old one and keeps it as history."
+            "supersedes the old one and keeps it as history. Write dates in full, since a note is read on a later day."
         ),
         "inputSchema": {
             "type": "object",
@@ -128,7 +131,12 @@ INSTRUCTIONS = (
     "under a token budget, and a newer note can replace it. Keeping memory current is part of saving, and installing this "
     "server asks for it: when memory_remember lists a note that yours makes out of date, retire or correct that note in the "
     "same turn, as the result says. Notes say what is true now, so a status, count, amount or plan that a newer note updates "
-    "is out of date even if it was right when written, while an event on a date stays."
+    "is out of date even if it was right when written, while an event on a date stays. Ask memory first: a question about "
+    "how this project does something, such as a command, a procedure, a convention, a decision or a known problem, goes to "
+    "memory_search before you read or search any file. Then check what memory says against the code. Each note shows the "
+    "day it was written, so take today's date, versions and counts from the present. When a note proves wrong or the user "
+    "corrects it, fix it in the same turn with memory_edit or memory_forget. When the user wants a clean start or work "
+    "without memory, call memory_pause."
 )
 PAUSED_REPLY = (
     "No more notes will reach this session. Disregard the ones shown so far, and search memory only if the user asks for it. "
@@ -278,6 +286,7 @@ class Server:
 
 def serve(reader=sys.stdin, writer: Callable[[str], Any] | None = None) -> None:
     server = Server()
+    guide.keep()  # an agent that has only this server gets no hook that would
     write = writer or (lambda line: (sys.stdout.write(line + "\n"), sys.stdout.flush()))
     for line in reader:
         line = line.strip()

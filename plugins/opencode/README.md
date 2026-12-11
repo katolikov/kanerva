@@ -33,6 +33,15 @@ Or point your config at a checkout:
 - **A session without memory.** Ask for one in a prompt, with `kanerva off` or in your own words, and the notes held for the session are dropped at once. `kanerva on` brings them back. See the [main README](../../README.md#a-session-without-memory).
 - **Ten tools.** `memory_search`, `memory_remember`, `memory_expand`, `memory_edit`, `memory_forget`, `memory_restore`, `memory_feedback`, `memory_pause`, `memory_maintain` and `memory_stats` are available to the model with no MCP setup.
 
+## Tell the model how to use it
+
+Kanerva keeps a one-page guide for the model at `~/.kanerva/USAGE.md`: ask memory before searching the project, check a note against the code, and fix a note that proves wrong. Add it to your config:
+
+```jsonc
+// opencode.json
+{ "instructions": ["~/.kanerva/USAGE.md"] }
+```
+
 ## Configuration
 
 | Variable | Default | What it does |

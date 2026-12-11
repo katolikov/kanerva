@@ -122,6 +122,28 @@ Fresh research, a second opinion or a demo should start from nothing. Say so in 
 
 A session without memory still saves what it learns. On Claude Code, Codex, Copilot CLI, Gemini CLI, Qwen Code, Devin, Kiro and Hermes the notes of a session's start arrive with its first prompt, so a session that opens with such a request sees none. OpenCode, OpenClaw, Pi, Cline and Amp drop the notes they hold for the session. Cursor gives those notes at the start, and its agent is told to disregard them. Antigravity has no hook on prompts, so there the agent has to call `memory_pause` itself.
 
+### Tell your agent how to use it
+
+[`USAGE.md`](USAGE.md) is one page written for the agent: ask memory before searching the project, check a note against the code, take today's date and versions from the present and not from a note, fix a note that proves wrong, and keep memory out of a session when you ask. Kanerva keeps a current copy in `~/.kanerva`, so one line in your agent's instruction file is enough.
+
+```markdown
+@~/.kanerva/USAGE.md
+```
+
+That line works in `CLAUDE.md`, and in an `AGENTS.md` that Claude Code reads. OpenCode takes the file in `opencode.json`:
+
+```jsonc
+{ "instructions": ["~/.kanerva/USAGE.md"] }
+```
+
+Where an instruction file takes no imports, add the text itself:
+
+```bash
+kanerva usage >> AGENTS.md
+```
+
+`kanerva usage --path` prints where the copy is kept, and writes it if no session has done so yet.
+
 ### Bring notes along
 
 ```bash
