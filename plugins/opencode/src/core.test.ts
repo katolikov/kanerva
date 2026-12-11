@@ -4,7 +4,7 @@ import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { test } from "node:test"
-import { Bridge, cliRunner, forProject, promptText, resolveLaunch, summaryText } from "./core.ts"
+import { Bridge, PAUSED, cliRunner, forProject, promptText, resolveLaunch, summaryText } from "./core.ts"
 import plugin, { serverV1, setupV2 } from "./index.ts"
 
 const launch = { command: ["kanerva"], environment: {} }
@@ -72,6 +72,53 @@ test("notes about a file reach the next request and leave with the next prompt",
   assert.match(bridge.system("s1"), /Notes that mention client\.py/)
   await bridge.prompt("s1", "next task")
   assert.equal(bridge.system("s1"), "")
+})
+
+test("a prompt that turns memory off takes the session's notes with it", async () => {
+  const replies: Record<string, string[]> = {
+    session_start: ["notes from the start"],
+    prompt: ["notes for the prompt", `${PAUSED}, as the user asked.`, "", "notes again"],
+  }
+  const bridge = new Bridge(async (event) => replies[event]?.shift() ?? "", "/repo")
+  await bridge.prompt("s1", "how do I run the tests?")
+  assert.equal(bridge.system("s1"), "notes from the start\nnotes for the prompt")
+  await bridge.prompt("s1", "research this again, and do not use memory")
+  assert.equal(bridge.system("s1"), `${PAUSED}, as the user asked.`)
+  await bridge.prompt("s1", "and compare the two")
+  assert.equal(bridge.system("s1"), "")
+  await bridge.prompt("s1", "kanerva on, which one did we pick?")
+  assert.equal(bridge.system("s1"), "notes again")
+})
+
+test("the agent's own pause call takes the notes at once, and late tool notes stay out", async () => {
+  let release = () => {}
+  const gate = new Promise<void>((resolve) => (release = resolve))
+  const bridge = new Bridge(async (event, payload) => {
+    if (event === "tool" && payload.tool_name === "read") {
+      await gate
+      return "Notes that mention client.py"
+    }
+    return event === "tool" ? "" : "notes"
+  }, "/repo")
+  await bridge.prompt("s1", "start clean please")
+  bridge.toolAfter("s1", "read", { filePath: "client.py" }, {})
+  bridge.toolAfter("s1", "kanerva_memory_pause", {}, {})
+  assert.equal(bridge.system("s1"), "")
+  release()
+  await bridge.flush()
+  assert.equal(bridge.system("s1"), "")
+  await bridge.prompt("s1", "next")
+  bridge.toolAfter("s1", "read", { filePath: "client.py" }, {})
+  await bridge.flush()
+  assert.equal(bridge.system("s1"), "notes\nNotes that mention client.py")
+})
+
+test("a call that brings memory back drops nothing", async () => {
+  const { bridge } = fake()
+  await bridge.prompt("s1", "how do I run the tests?")
+  bridge.toolAfter("s1", "kanerva_memory_pause", { resume: true }, {})
+  await bridge.flush()
+  assert.equal(bridge.system("s1"), "note about tests")
 })
 
 test("a failing write does not stop later writes", async () => {

@@ -108,6 +108,9 @@ CREATE TABLE IF NOT EXISTS floor_log (scope TEXT, session TEXT, at REAL NOT NULL
 CREATE INDEX IF NOT EXISTS floor_log_scope ON floor_log(scope, at);
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS projects (identity TEXT PRIMARY KEY, scope TEXT NOT NULL, at REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS session_pauses (session TEXT PRIMARY KEY, at REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS scope_sessions (scope TEXT PRIMARY KEY, session TEXT NOT NULL, at REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS pause_requests (scope TEXT, at REAL NOT NULL, resume INTEGER NOT NULL DEFAULT 0, session TEXT);
 """
 
 _WORD = re.compile(r"\w+")
@@ -1088,6 +1091,59 @@ class Memory:
         self.db.executemany("INSERT INTO verdicts (item_id, scope, at, helped) VALUES (?, ?, ?, ?)", [(None, scope, now, 0)] + rows)
         self.db.commit()
         return len(rows)
+
+    # sessions without memory -----------------------------------------------------------------
+
+    def paused(self, session: str) -> bool:
+        """Whether this session asked for memory to stay out of it."""
+        return self.db.execute("SELECT 1 FROM session_pauses WHERE session = ?", (session,)).fetchone() is not None
+
+    def set_pause(self, session: str, on: bool, now: float | None = None) -> None:
+        if on:
+            self.db.execute("INSERT OR REPLACE INTO session_pauses VALUES (?, ?)", (session, time.time() if now is None else now))
+        else:
+            self.db.execute("DELETE FROM session_pauses WHERE session = ?", (session,))
+
+    def saw_prompt(self, scope: str | None, session: str, now: float | None = None) -> None:
+        """Note which session a project's newest prompt came from: the session an agent's ``memory_pause`` call is taken to mean."""
+        self.db.execute("INSERT OR REPLACE INTO scope_sessions VALUES (?, ?, ?)", (scope, session, time.time() if now is None else now))
+
+    def request_pause(self, scope: str | None, resume: bool = False, now: float | None = None) -> str | None:
+        """Take memory out of the session whose agent is asking, or bring it back, and return that session if one is known.
+
+        The MCP server is not told which session calls it. A call follows a prompt, so it is taken to come from the
+        session of the project's newest one. The request is also kept: a hook that knows the calling session settles it,
+        and where no prompt was ever seen, the next one takes it up.
+        """
+        now = time.time() if now is None else now
+        row = self.db.execute("SELECT session FROM scope_sessions WHERE scope IS ?", (scope,)).fetchone()
+        session = None if row is None else row["session"]
+        if session is not None:
+            self.set_pause(session, not resume, now)
+        self.db.execute("DELETE FROM pause_requests WHERE scope IS ?", (scope,))
+        self.db.execute("INSERT INTO pause_requests VALUES (?, ?, ?, ?)", (scope, now, int(resume), session))
+        self.db.commit()
+        return session
+
+    def settle_pause_request(self, scope: str | None, session: str, calling: bool = False, since: float = 0.0) -> None:
+        """Bring the request waiting in a project in line with what a hook of ``session`` knows.
+
+        ``calling`` says that this session made the call, so a pause that went to another session is taken back. Any other
+        hook takes up only a request that found no session, if it was left since ``since``.
+        """
+        row = self.db.execute("SELECT at, resume, session FROM pause_requests WHERE scope IS ? ORDER BY at DESC LIMIT 1", (scope,)).fetchone()
+        if row is None:
+            return
+        if calling:
+            if row["session"] not in (None, session) and not row["resume"]:
+                self.set_pause(row["session"], False)
+            self.set_pause(session, not row["resume"])
+        elif row["session"] is None:
+            if row["at"] >= since:
+                self.set_pause(session, not row["resume"])
+        elif row["session"] != session:
+            return  # it waits for the hook of the session it was taken to mean
+        self.db.execute("DELETE FROM pause_requests WHERE scope IS ?", (scope,))
 
     def open_verdict(self, scope: str | None) -> tuple[float, set[int], set[int]] | None:
         """The verdict waiting in a project: its time, and the notes that helped and misled the agent."""

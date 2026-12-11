@@ -51,6 +51,7 @@ def _copilot(payload: dict) -> dict:
         "session_id": payload.get("sessionId", "default"), "cwd": payload.get("cwd"), "source": payload.get("source"),
         "prompt": payload.get("prompt"), "tool_name": payload.get("toolName"), "tool_input": arguments,
         "tool_response": {"exit_code": 1 if failed else 0}, "stop_hook_active": payload.get("stop_hook_active"),
+        "start_with_prompt": True,
     }
 
 
@@ -69,6 +70,7 @@ def _gemini(payload: dict) -> dict:
     error = response.get("error") if isinstance(response, dict) else None
     return payload | {
         "tool_response": {"stderr": str(error or "")}, "last_assistant_message": payload.get("prompt_response"),
+        "start_with_prompt": True,
     }
 
 
@@ -82,7 +84,7 @@ def _antigravity(payload: dict) -> dict:
 
 
 def _kiro(payload: dict) -> dict:
-    return payload | {"prompt": payload.get("prompt") or os.environ.get("USER_PROMPT", "")}
+    return payload | {"prompt": payload.get("prompt") or os.environ.get("USER_PROMPT", ""), "start_with_prompt": True}
 
 
 READERS: dict[str, Callable[[dict], dict]] = {

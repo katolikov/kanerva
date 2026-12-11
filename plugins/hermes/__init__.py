@@ -23,7 +23,8 @@ def workspace() -> str:
 
 def call(event: str, session_id: str, **fields) -> str:
     """Runs one memory event. A failure here must never reach the agent, so it returns an empty string."""
-    payload = {"session_id": session_id or "default", "cwd": workspace(), **fields}
+    # Hermes keeps the context a turn was given, so the notes of a session's start come with its first prompt, which may ask for none.
+    payload = {"session_id": session_id or "default", "cwd": workspace(), "start_with_prompt": True, **fields}
     try:
         done = subprocess.run(
             ["sh", str(RUNNER), "hook-raw", event], input=json.dumps(payload, default=str), capture_output=True,

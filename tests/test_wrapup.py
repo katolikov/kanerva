@@ -157,11 +157,11 @@ def test_a_store_from_before_lookups_counts_them_too(store):
     assert event("stop") == hooks.WRAPUP_PROMPT
 
 
-def test_the_hooks_of_claude_code_and_codex_see_lookups():
+def test_the_hooks_of_claude_code_and_codex_see_lookups_and_the_pause_call():
     for name in ("claude-code", "codex"):
         hook_file = json.loads((ROOT / "plugins" / name / "hooks" / "hooks.json").read_text())
         matcher = hook_file["hooks"]["PostToolUse"][0]["matcher"]
-        assert {"WebFetch", "WebSearch", ".*memory_remember"} <= set(matcher.split("|"))
+        assert {"WebFetch", "WebSearch", ".*memory_pause", ".*memory_remember"} <= set(matcher.split("|"))
 
 
 def test_a_patch_counts_each_file(store):
