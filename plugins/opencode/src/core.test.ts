@@ -1,4 +1,5 @@
 import assert from "node:assert/strict"
+import { execFileSync } from "node:child_process"
 import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
@@ -189,6 +190,17 @@ test("the runner passes the payload to the CLI and returns its output", async ()
   writeFileSync(script, '#!/bin/sh\ncat - >/dev/null\nprintf "%s" "$2"\n')
   chmodSync(script, 0o755)
   assert.equal(await cliRunner({ command: [script], environment: {} })("prompt", { prompt: "hi" }), "prompt")
+})
+
+test("the runner's child has a process group of its own, so a signal to the host's group leaves it alone", { skip: process.platform === "win32" }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), "kanerva-cli-"))
+  const cli = join(dir, "fake-cli")
+  writeFileSync(cli, "#!/bin/sh\ncat > /dev/null\nps -o pgid= -p $$\n")
+  chmodSync(cli, 0o755)
+  const group = (await cliRunner({ command: [cli], environment: {} })("tool", {})).trim()
+  const own = execFileSync("ps", ["-o", "pgid=", "-p", String(process.pid)]).toString().trim()
+  assert.match(group, /^\d+$/)
+  assert.notEqual(group, own)
 })
 
 test("the runner gives up on a failed, missing or stuck CLI", async () => {
