@@ -183,7 +183,7 @@ def report(cwd: str | None = None) -> str:
 def explain(prompt: str, cwd: str | None = None, top: int = 12) -> str:
     """What the prompt hook would do with ``prompt`` in this project, and why. Nothing is injected or recorded."""
     from . import hooks
-    from .intent import wants_fresh, wants_pause
+    from .intent import corrects, wants_fresh, wants_pause
     from .learning import PROBE_FLOOR, probes
 
     if wants_pause(prompt):
@@ -195,6 +195,8 @@ def explain(prompt: str, cwd: str | None = None, top: int = 12) -> str:
         lines = [f"Project  {scope}", f"Search   {'words and vectors' if mem.embedder is not None else 'words only'}"]
         if wants_fresh(prompt):
             lines.append("Asks     for a fresh start: the hook holds the notes below back, and leaves it to the agent to turn memory off")
+        elif corrects(prompt):
+            lines.append("Asks     the agent to fix the note it went by, since the prompt says that something was wrong")
         prepared = mem.prepare(prompt, time.time(), scope)
         problem = prepared.problem
         if problem is None:

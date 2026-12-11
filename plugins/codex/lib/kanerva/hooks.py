@@ -15,7 +15,7 @@ import time
 from dataclasses import replace
 
 from .consolidate import consolidate
-from .intent import wants_fresh, wants_pause, wants_resume
+from .intent import corrects, wants_fresh, wants_pause, wants_resume
 from .learning import GATE_WINDOW, Tuning, learning_on, tuning
 from .memory import Memory, open_store
 from .paths import project_root
@@ -59,6 +59,10 @@ START_QUERY = "project conventions decisions commands architecture bugs"  # what
 START_SLACK_SECONDS = 30.0  # a host can run the hook of a session's start beside the hook of its first prompt, in either order
 MIN_PROMPT_CHARS = 8  # a prompt shorter than this says too little to search by
 PAUSE_REQUEST_SECONDS = 900  # how long a memory_pause call that found no session waits for a prompt to take it up
+CORRECTION_HINT = (
+    "If what the user is correcting came from a note, fix that note now: memory_edit with its id and what is true, or "
+    "memory_forget if nothing of it holds."
+)
 
 WRAPUP_EDITS = 3  # below this, with no test run, few commands and few lookups, a session counts as trivial
 WRAPUP_COMMANDS = 12
@@ -407,6 +411,15 @@ def has_notes(mem: Memory, scope: str) -> bool:
     return mem.db.execute(live, (scope,)).fetchone() is not None
 
 
+def correction_hint(mem: Memory, scope: str, prompt: str) -> str:
+    """Asks the agent to fix a note when the user says that something was wrong.
+
+    A wrong note that nobody fixes comes back in the next session. The agent knows which note it went by, whether a hook
+    gave it or its own search did, so the hint names none.
+    """
+    return CORRECTION_HINT if corrects(prompt) and has_notes(mem, scope) else ""
+
+
 def on_prompt(mem: Memory, session: str, scope: str, prompt: str, with_start: bool = False) -> str:
     """What a prompt gets: notes, or the news that memory is off from here on, or nothing while it is off.
 
@@ -432,7 +445,7 @@ def on_prompt(mem: Memory, session: str, scope: str, prompt: str, with_start: bo
         return opening_notes(mem, session, scope, source) if source else ""
     notes, ids = _inject(mem, session, prompt, scope, PROMPT_BUDGET, prompt_header(), GATE)
     opening = opening_notes(mem, session, scope, source, tuple(ids)) if source else ""
-    return "\n".join(part for part in (opening, notes) if part)[:MAX_CONTEXT_CHARS]
+    return "\n".join(part for part in (opening, notes, correction_hint(mem, scope, prompt)) if part)[:MAX_CONTEXT_CHARS]
 
 
 def _needs_vectors(event: str, payload: dict) -> bool:

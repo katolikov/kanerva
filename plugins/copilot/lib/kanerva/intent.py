@@ -1,4 +1,4 @@
-"""What a prompt says about memory itself: to leave it out of the session, or to bring it back.
+"""What a prompt says about memory itself: to leave it out of the session, to bring it back, or that a fact was wrong.
 
 A phrase that names memory, notes or Kanerva decides at once. In code a word such as memory mostly means RAM, so a phrase
 must also end where it stands: `don't use memory for this` asks for a session without notes, and `don't use memory-mapped
@@ -67,6 +67,23 @@ _FRESH = re.compile(
     re.I,
 )
 
+_SAID = r"(?:date|year|day|version|number|name|path|command|value|url|link|figure|price|fact|note|memory|answer|info|information|data)"
+
+_CORRECTS = re.compile(
+    "|".join((
+        r"\b(?:that|this|it|that's|that’s|it's|it’s|you|you're|you’re|youre)(?: (?!not\b)\w+){0,3}?"
+        r" (?:wrong|incorrect|inaccurate|outdated|stale|obsolete|out ?of ?date|not (?:right|correct|true|accurate)"
+        r"|no longer (?:true|valid|the case|correct|right|accurate))\b",
+        rf"\b{_SAID} (?:is|was|looks|seems)(?: \w+)? (?:wrong|incorrect|inaccurate|outdated|stale|old|out ?of ?date|not (?:right|correct|true|accurate))\b",
+        rf"\b(?:wrong|incorrect|outdated|stale) {_SAID}\b",
+        r"\byou (?:got|have|had|made|are getting) (?:it|that|this|the \w+) wrong\b",
+        r"\b(?:you made|that(?:'s|’s| is| was)) (?:a|an) (?:mistake|error)\b",
+        r"\bno[,.!]? (?:it|that|this|the \w+|today)(?:'s|’s| is| was| should be| must be)\b",
+    )),
+    re.I,
+)
+
+
 OWN_WORDS = 2000  # characters read at each end of a long prompt
 
 
@@ -88,3 +105,8 @@ def wants_resume(prompt: str) -> bool:
 def wants_fresh(prompt: str) -> bool:
     """Whether the prompt asks for a fresh start in words that may or may not be about memory."""
     return _FRESH.search(_own_words(prompt)) is not None
+
+
+def corrects(prompt: str) -> bool:
+    """Whether the prompt says that something the agent said, or was told by a note, is wrong or out of date."""
+    return _CORRECTS.search(_own_words(prompt)) is not None
