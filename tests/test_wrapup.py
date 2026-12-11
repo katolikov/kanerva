@@ -117,6 +117,53 @@ def test_opencode_tool_names_count_too(store):
     assert event("stop") == hooks.WRAPUP_PROMPT
 
 
+def lookup(tool, session="s1", times=1):
+    for _ in range(times):
+        event("tool", session, tool_name=tool, tool_input={"url": "https://example.com/docs"}, tool_response={})
+
+
+def test_a_session_of_research_counts_as_real_work(store):
+    lookup("WebFetch", times=hooks.WRAPUP_LOOKUPS - 1)
+    assert event("stop") == ""
+    lookup("WebSearch")
+    assert event("stop") == hooks.WRAPUP_PROMPT
+    lookup("WebFetch", times=hooks.WRAPUP_AGAIN_LOOKUPS - 1)
+    assert event("stop") == ""
+    lookup("WebFetch")
+    assert event("stop") == hooks.WRAPUP_PROMPT
+
+
+@pytest.mark.parametrize("tool", ["webfetch", "websearch", "web_fetch", "google_web_search", "fetch", "mcp__fetch__fetch", "mcp__tavily__tavily-search", "firecrawl_scrape"])
+def test_each_hosts_name_for_a_lookup_counts(store, tool):
+    lookup(tool, times=hooks.WRAPUP_LOOKUPS)
+    assert event("stop") == hooks.WRAPUP_PROMPT
+
+
+@pytest.mark.parametrize("tool", ["kanerva_memory_search", "mcp__kanerva__memory_search", "grep", "Glob", "ToolSearch", "prefetch_cache"])
+def test_a_search_that_does_not_leave_the_machine_is_no_lookup(store, tool):
+    lookup(tool, times=hooks.WRAPUP_LOOKUPS * 2)
+    assert event("stop") == ""
+
+
+def test_a_store_from_before_lookups_counts_them_too(store):
+    memory = Memory(db_path())
+    memory.db.executescript(
+        "CREATE TABLE session_work (session TEXT PRIMARY KEY, edits INTEGER NOT NULL DEFAULT 0, commands INTEGER NOT NULL DEFAULT 0,"
+        " tests INTEGER NOT NULL DEFAULT 0, asked INTEGER NOT NULL DEFAULT 0, at REAL NOT NULL);"
+        "INSERT INTO session_work (session, edits, at) VALUES ('s1', 1, strftime('%s', 'now'));"
+    )
+    memory.close()
+    lookup("WebFetch", times=hooks.WRAPUP_LOOKUPS)
+    assert event("stop") == hooks.WRAPUP_PROMPT
+
+
+def test_the_hooks_of_claude_code_and_codex_see_lookups():
+    for name in ("claude-code", "codex"):
+        hook_file = json.loads((ROOT / "plugins" / name / "hooks" / "hooks.json").read_text())
+        matcher = hook_file["hooks"]["PostToolUse"][0]["matcher"]
+        assert {"WebFetch", "WebSearch", ".*memory_remember"} <= set(matcher.split("|"))
+
+
 def test_a_patch_counts_each_file(store):
     patch = "*** Begin Patch\n*** Update File: a.py\n*** Update File: b.py\n*** Add File: c.py\n*** End Patch"
     event("tool", tool_name="apply_patch", tool_input={"command": patch}, tool_response={})

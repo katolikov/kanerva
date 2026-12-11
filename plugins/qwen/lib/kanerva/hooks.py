@@ -45,9 +45,11 @@ MAX_CONTEXT_CHARS = 9500  # Claude Code truncates injected strings at 10,000 cha
 PROMPT_HEADER = "Possibly relevant notes from earlier sessions"
 START_HEADER = "Relevant notes from earlier sessions"
 
-WRAPUP_EDITS = 3  # below this, with no test run and few commands, a session counts as trivial
+WRAPUP_EDITS = 3  # below this, with no test run, few commands and few lookups, a session counts as trivial
 WRAPUP_COMMANDS = 12
+WRAPUP_LOOKUPS = 5  # pages fetched and searches run: a session of research edits nothing and still learns something
 WRAPUP_AGAIN_EDITS = 20  # a long session is asked again only after this many further edits
+WRAPUP_AGAIN_LOOKUPS = 20
 WRAPUP_KEEP_DAYS = 30
 WRAPUP_VERDICT = (
     "First call memory_feedback once with the ids of notes shown to you in this session: helped for notes that changed what "
@@ -79,7 +81,8 @@ CREATE TABLE IF NOT EXISTS session_work (
     commands INTEGER NOT NULL DEFAULT 0,
     tests INTEGER NOT NULL DEFAULT 0,
     asked INTEGER NOT NULL DEFAULT 0,
-    at REAL NOT NULL
+    at REAL NOT NULL,
+    lookups INTEGER NOT NULL DEFAULT 0
 );
 """
 
@@ -100,6 +103,8 @@ _PATCH_FILE = re.compile(r"^\*\*\* (?:Add|Update) File: (.+)$", re.M)
 _NOT_RUN = re.compile(r"command not found|No module named")
 _BUILD_COMMAND = re.compile(r"(?:^|[;&|(]\s*)(?:\w+=\S+\s+)*(cmake|ninja|make|meson|bazel|xcodebuild|msbuild|gcc|g\+\+|clang\+\+|clang)(?=[\s;&|)]|$)")
 _BUILD_FAILED = re.compile(r"\berror:|\bError \d+|\bFAILED\b|CMake Error")
+# A tool that reads the web, by any host's name for it or by the name of a search service behind an MCP server.
+_LOOKUP_TOOL = re.compile(r"web.?(?:fetch|search)|(?:^|_)fetch$|tavily|brave|firecrawl|perplexity|duckduckgo|crawl|scrape", re.I)
 
 EDIT_TOOLS = {
     "Write", "Edit", "MultiEdit", "NotebookEdit", "StrReplace", "write", "edit", "patch", "write_file", "replace",
@@ -120,6 +125,7 @@ def _open(cwd: str | None, embed: bool = True) -> tuple[Memory, str]:
     mem.tuning = tuning(mem.db, scope, WRAPUP and not headless()) if LEARN in ("auto", "1") else Tuning()
     mem.tuning = replace(mem.tuning, shift=mem.tuning.shift + GATE_SHIFT)
     mem.db.executescript(_SESSION_SCHEMA)
+    mem._add_column("lookups", "lookups INTEGER NOT NULL DEFAULT 0", "session_work")
     return mem, scope
 
 
@@ -155,18 +161,18 @@ def _inject(mem: Memory, session: str, query: str, scope: str, budget: int, head
     return format_context(result, header)
 
 
-def _count_work(mem: Memory, session: str, edits: int = 0, commands: int = 0, tests: int = 0) -> None:
+def _count_work(mem: Memory, session: str, edits: int = 0, commands: int = 0, tests: int = 0, lookups: int = 0) -> None:
     mem.db.execute(
-        "INSERT INTO session_work (session, edits, commands, tests, at) VALUES (?, ?, ?, ?, ?)"
+        "INSERT INTO session_work (session, edits, commands, tests, lookups, at) VALUES (?, ?, ?, ?, ?, ?)"
         " ON CONFLICT(session) DO UPDATE SET edits = edits + excluded.edits, commands = commands + excluded.commands,"
-        " tests = tests + excluded.tests, at = excluded.at",
-        (session, edits, commands, tests, time.time()),
+        " tests = tests + excluded.tests, lookups = lookups + excluded.lookups, at = excluded.at",
+        (session, edits, commands, tests, lookups, time.time()),
     )
 
 
 def _restart_work(mem: Memory, session: str, asked: bool = False) -> None:
     mem.db.execute(
-        "UPDATE session_work SET edits = 0, commands = 0, tests = 0, asked = max(asked, ?) WHERE session = ?",
+        "UPDATE session_work SET edits = 0, commands = 0, tests = 0, lookups = 0, asked = max(asked, ?) WHERE session = ?",
         (int(asked), session),
     )
 
@@ -207,9 +213,12 @@ def wrapup_request(mem: Memory, session: str, payload: dict) -> str:
     if row is None:
         return ""
     if row["asked"]:
-        due = row["edits"] >= WRAPUP_AGAIN_EDITS
+        due = row["edits"] >= WRAPUP_AGAIN_EDITS or row["lookups"] >= WRAPUP_AGAIN_LOOKUPS
     else:
-        due = row["edits"] >= WRAPUP_EDITS or (row["edits"] > 0 and row["tests"] > 0) or row["commands"] >= WRAPUP_COMMANDS
+        due = (
+            row["edits"] >= WRAPUP_EDITS or (row["edits"] > 0 and row["tests"] > 0) or row["commands"] >= WRAPUP_COMMANDS
+            or row["lookups"] >= WRAPUP_LOOKUPS
+        )
     if not due:
         return ""
     _restart_work(mem, session, asked=True)
@@ -332,6 +341,8 @@ def on_tool(mem: Memory, session: str, scope: str, tool: str, tool_input: dict, 
             mem.write(f"Build command: {command}", scope=scope, kind="semantic", key=f"cmd:build:{build.group(1)}", source={"session": session})
     elif tool.endswith("memory_remember"):
         _restart_work(mem, session)  # the agent has just written a note of its own
+    elif _LOOKUP_TOOL.search(tool):
+        _count_work(mem, session, lookups=1)
 
 
 def _needs_vectors(event: str, payload: dict) -> bool:
