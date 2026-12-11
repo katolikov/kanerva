@@ -132,6 +132,24 @@ def test_hermes_first_turn_gets_session_and_prompt_notes(hermes):
     assert hermes.pre_llm_call(session_id="s", user_message="and again", is_first_turn=False) == {"context": "prompt note"}
 
 
+def test_hermes_asks_for_the_opening_notes_with_the_prompt():
+    spec = importlib.util.spec_from_file_location("kanerva_hermes_payload", PLUGINS / "hermes" / "__init__.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    sent = []
+
+    def run(command, input, **_):
+        sent.append(json.loads(input))
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+    module.subprocess.run, kept = run, module.subprocess.run
+    try:
+        module.pre_llm_call(session_id="s", user_message="hello there", is_first_turn=True)
+    finally:
+        module.subprocess.run = kept
+    assert [payload["start_with_prompt"] for payload in sent] == [True, True]
+
+
 def test_hermes_records_tools_in_the_background(hermes):
     hermes.post_tool_call(tool_name="terminal", args={"command": "pytest"}, session_id="s", status="error", error_message="boom")
     hermes.on_session_end(session_id="s")

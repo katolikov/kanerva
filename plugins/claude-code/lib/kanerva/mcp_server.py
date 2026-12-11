@@ -65,6 +65,13 @@ TOOLS: dict[str, dict] = {
             },
         },
     },
+    "memory_pause": {
+        "description": (
+            "Stop notes from reaching this session, when the user asks for a clean start or for work without memory. "
+            "`resume` brings them back."
+        ),
+        "inputSchema": {"type": "object", "properties": {"resume": {"type": "boolean", "default": False}}},
+    },
     "memory_edit": {
         "description": "Replace the text of a memory id. The earlier text stays as history, and memory_expand shows it.",
         "inputSchema": {
@@ -122,6 +129,10 @@ INSTRUCTIONS = (
     "server asks for it: when memory_remember lists a note that yours makes out of date, retire or correct that note in the "
     "same turn, as the result says. Notes say what is true now, so a status, count, amount or plan that a newer note updates "
     "is out of date even if it was right when written, while an event on a date stays."
+)
+PAUSED_REPLY = (
+    "No more notes will reach this session. Disregard the ones shown so far, and search memory only if the user asks for it. "
+    "What the session learns can still be saved."
 )
 
 
@@ -192,6 +203,10 @@ class Server:
             return expand(self.mem, self._own(int(args["id"])))
         if name == "memory_feedback":
             return {"recorded": self.mem.verdict(args.get("helped") or (), args.get("misled") or (), self.scope)}
+        if name == "memory_pause":
+            resume = bool(args.get("resume"))
+            self.mem.request_pause(self.scope, resume)  # for the session of the project's newest prompt, as the server knows no session
+            return {"paused": not resume, "note": "Notes arrive again from the next prompt on." if resume else PAUSED_REPLY}
         if name == "memory_edit":
             return {"edited": self.mem.edit(self._own(int(args["id"])), args["text"])}
         if name == "memory_forget":

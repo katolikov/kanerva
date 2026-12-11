@@ -106,6 +106,9 @@ def _store(db: sqlite3.Connection, scope: str, vector_size: int | None, problems
         waiting = _one(db, f"SELECT count(*) FROM items WHERE {live} AND (embedding IS NULL OR length(embedding) <> ?)", (vector_size,))
         if waiting:
             lines["Vectors"] = f"{_count(waiting, 'live note')} without one from this model: `kanerva reembed` adds them"
+    off = _one(db, "SELECT count(*) FROM session_pauses") if _one(db, "SELECT 1 FROM sqlite_master WHERE name='session_pauses'") else 0
+    if off:
+        lines["Paused"] = f"{_count(off, 'session')} with memory off at their own request: `kanerva on` in a prompt brings it back"
     injected = _one(db, "SELECT max(at) FROM retrievals")
     lines["Last use"] = "no prompt has been given notes yet" if injected is None else f"a prompt was last given notes {_ago(injected)}"
     mode = os.environ.get("KANERVA_LEARN", "auto")
@@ -147,7 +150,8 @@ def report(cwd: str | None = None) -> str:
         "Here": "",
         "Search": search,
         "Vectors": "",
-        "Injection": (
+        "Paused": "",
+        "Injection": "off, as KANERVA_INJECT=0 asks: notes are saved and the tools answer, and no session is given notes" if not hooks.INJECT else (
             f"{hooks.PROMPT_BUDGET} tokens a prompt, {hooks.SESSION_BUDGET} at session start, {hooks.FILE_BUDGET} a file, "
             f"gate {'off' if not hooks.GATE else f'on, moved by {hooks.GATE_SHIFT:+g}' if hooks.GATE_SHIFT else 'on'}, weight floor {hooks.MIN_WEIGHT:g}"
         ),
@@ -179,13 +183,18 @@ def report(cwd: str | None = None) -> str:
 def explain(prompt: str, cwd: str | None = None, top: int = 12) -> str:
     """What the prompt hook would do with ``prompt`` in this project, and why. Nothing is injected or recorded."""
     from . import hooks
+    from .intent import wants_fresh, wants_pause
     from .learning import PROBE_FLOOR, probes
 
-    if len(prompt.strip()) < 8 or prompt.lstrip().startswith("/"):
+    if wants_pause(prompt):
+        return "This prompt asks for a session without memory: it gets no notes, and neither do the prompts after it until `kanerva on`."
+    if len(prompt.strip()) < hooks.MIN_PROMPT_CHARS or prompt.lstrip().startswith("/"):
         return "A prompt this short, or a slash command, gets no notes."
     mem, scope = hooks._open(cwd)
     try:
         lines = [f"Project  {scope}", f"Search   {'words and vectors' if mem.embedder is not None else 'words only'}"]
+        if wants_fresh(prompt):
+            lines.append("Asks     for a fresh start: the hook holds the notes below back, and leaves it to the agent to turn memory off")
         prepared = mem.prepare(prompt, time.time(), scope)
         problem = prepared.problem
         if problem is None:

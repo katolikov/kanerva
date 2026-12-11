@@ -30,7 +30,8 @@ Or point your config at a checkout:
 - **Context on every request.** Notes from earlier sessions are added to the system prompt, for the session and for each prompt.
 - **Notes about files.** When a session first reads or edits a file, notes that name it are held for the next model request. Run on 2.2.4 with a stub model, where they arrive one request after the file is read.
 - **Automatic capture.** Edits, test commands and compaction summaries are stored as you work. Secrets are redacted first.
-- **Nine tools.** `memory_search`, `memory_remember`, `memory_expand`, `memory_edit`, `memory_forget`, `memory_restore`, `memory_feedback`, `memory_maintain` and `memory_stats` are available to the model with no MCP setup.
+- **A session without memory.** Ask for one in a prompt, with `kanerva off` or in your own words, and the notes held for the session are dropped at once. `kanerva on` brings them back. See the [main README](../../README.md#a-session-without-memory).
+- **Ten tools.** `memory_search`, `memory_remember`, `memory_expand`, `memory_edit`, `memory_forget`, `memory_restore`, `memory_feedback`, `memory_pause`, `memory_maintain` and `memory_stats` are available to the model with no MCP setup.
 
 ## Configuration
 
@@ -40,6 +41,7 @@ Or point your config at a checkout:
 | `KANERVA_PROMPT_BUDGET` | `600` | Tokens injected per prompt. |
 | `KANERVA_SESSION_BUDGET` | `400` | Tokens injected at session start. |
 | `KANERVA_FILE_BUDGET` | `150` | Tokens of notes when a session first touches a file. `0` turns this off. |
+| `KANERVA_INJECT` | on | Set to `0` to give no session any notes. Notes are still saved, and the tools still answer. |
 | `KANERVA_GATE` | on | Set to `0` to inject even when the store looks unable to answer a prompt. |
 | `KANERVA_HOME` | `~/.kanerva` | Where the database lives. |
 | `KANERVA_WRAPUP` | on | Set to `0` to stop asking the model for a note when a session with real work ends. It arrives as one synthetic message. `opencode run` exits before it starts, so this needs the TUI or a server. |

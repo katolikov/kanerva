@@ -19,6 +19,9 @@ const PACKAGE_ROOT = dirname(dirname(fileURLToPath(import.meta.url)))
 const BUNDLED = join(PACKAGE_ROOT, "lib")
 const DEFAULT_TIMEOUT_MS = 20_000
 
+/** A hook reply that opens with these words says that memory is off for the session, so the notes held for it go. */
+export const PAUSED = "Memory is off for this session"
+
 function onPath(name: string, env: NodeJS.ProcessEnv): boolean {
   return (env.PATH ?? "").split(delimiter).some((dir) => {
     try {
@@ -110,6 +113,7 @@ export class Bridge {
   private promptContext = new Map<string, string>()
   private fileContext = new Map<string, string>()
   private subagents = new Set<string>()
+  private paused = new Set<string>()
   private queue: Promise<unknown> = Promise.resolve()
   private run: Runner
   private cwd: string
@@ -148,7 +152,9 @@ export class Bridge {
   }
 
   async prompt(sessionID: string, prompt: string) {
+    this.paused.delete(sessionID) // from here on the hooks themselves stay quiet for a paused session
     const [text] = await Promise.all([this.run("prompt", this.payload(sessionID, { prompt })), this.sessionStart(sessionID)])
+    if (text.startsWith(PAUSED)) this.startContext.delete(sessionID)
     this.promptContext.set(sessionID, text)
     this.fileContext.delete(sessionID)
   }
@@ -160,10 +166,20 @@ export class Bridge {
   }
 
   toolAfter(sessionID: string, tool: string, input: unknown, output: unknown) {
+    // The agent's own memory_pause call: the notes it holds leave now, and not at the next prompt.
+    if (tool.endsWith("memory_pause") && !(input as { resume?: unknown } | null | undefined)?.resume) this.pause(sessionID)
     this.later(async () => {
       const text = await this.run("tool", this.payload(sessionID, { tool_name: tool, tool_input: input ?? {}, tool_response: output ?? {} }))
-      if (text) this.fileContext.set(sessionID, [this.fileContext.get(sessionID), text].filter(Boolean).join("\n"))
+      if (text && !this.paused.has(sessionID)) this.fileContext.set(sessionID, [this.fileContext.get(sessionID), text].filter(Boolean).join("\n"))
     })
+  }
+
+  /** Drops the notes held for a session. Tool calls that are still on their way add none until its next prompt. */
+  private pause(sessionID: string) {
+    this.paused.add(sessionID)
+    this.startContext.delete(sessionID)
+    this.promptContext.delete(sessionID)
+    this.fileContext.delete(sessionID)
   }
 
   /** A subagent's session ends with its task, so the note is left to the session that started it. */
@@ -193,6 +209,7 @@ export class Bridge {
     this.promptContext.delete(sessionID)
     this.fileContext.delete(sessionID)
     this.subagents.delete(sessionID)
+    this.paused.delete(sessionID)
   }
 }
 

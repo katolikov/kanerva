@@ -15,6 +15,7 @@ import time
 from dataclasses import replace
 
 from .consolidate import consolidate
+from .intent import wants_fresh, wants_pause, wants_resume
 from .learning import GATE_WINDOW, Tuning, learning_on, tuning
 from .memory import Memory, open_store
 from .paths import project_root
@@ -31,6 +32,7 @@ def _setting(name: str, default: float, kind: type = int):
 SESSION_BUDGET = _setting("KANERVA_SESSION_BUDGET", 400)
 PROMPT_BUDGET = _setting("KANERVA_PROMPT_BUDGET", 600)
 MIN_WEIGHT = _setting("KANERVA_MIN_WEIGHT", 0.02, float)
+INJECT = os.environ.get("KANERVA_INJECT", "1") != "0"  # "0" gives sessions no notes: notes are still saved, and the tools still answer
 GATE = os.environ.get("KANERVA_GATE", "1") != "0"  # say nothing when the store looks unable to answer the prompt
 GATE_SHIFT = _setting("KANERVA_GATE_SHIFT", 0.0, float)  # moves the gate's threshold: below zero it speaks more often, above zero less
 FILE_BUDGET = _setting("KANERVA_FILE_BUDGET", 150)  # tokens of notes when a session first touches a file
@@ -44,6 +46,19 @@ WRAPUP = os.environ.get("KANERVA_WRAPUP") != "0"
 MAX_CONTEXT_CHARS = 9500  # Claude Code truncates injected strings at 10,000 characters
 PROMPT_HEADER = "Possibly relevant notes from earlier sessions"
 START_HEADER = "Relevant notes from earlier sessions"
+PAUSED = "Memory is off for this session"  # the adapters that keep a session's notes drop them at a reply that opens with these words
+PAUSE_NOTICE = (
+    f"{PAUSED}, as the user asked. No more notes will arrive: disregard the ones shown so far, and call memory_search only "
+    "if the user asks for memory. `kanerva on` in a prompt turns it back on."
+)
+FRESH_NOTICE = (
+    "The user asks for a fresh start, so this prompt gets no notes from memory. If that means work without memory, call "
+    "memory_pause now and disregard the notes shown so far. If it does not, memory_search brings what memory has."
+)
+START_QUERY = "project conventions decisions commands architecture bugs"  # what a session is given before it has asked anything
+START_SLACK_SECONDS = 30.0  # a host can run the hook of a session's start beside the hook of its first prompt, in either order
+MIN_PROMPT_CHARS = 8  # a prompt shorter than this says too little to search by
+PAUSE_REQUEST_SECONDS = 900  # how long a memory_pause call that found no session waits for a prompt to take it up
 
 WRAPUP_EDITS = 3  # below this, with no test run, few commands and few lookups, a session counts as trivial
 WRAPUP_COMMANDS = 12
@@ -84,6 +99,7 @@ CREATE TABLE IF NOT EXISTS session_work (
     at REAL NOT NULL,
     lookups INTEGER NOT NULL DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS session_starts (session TEXT PRIMARY KEY, source TEXT NOT NULL DEFAULT 'startup', started REAL, opened REAL);
 """
 
 # A test tool where the shell reads a command, after variables and after programs that run another one. A tool that a command
@@ -150,15 +166,47 @@ def format_context(result, header: str) -> str:
     return "\n".join(lines)[:MAX_CONTEXT_CHARS]
 
 
-def _inject(mem: Memory, session: str, query: str, scope: str, budget: int, header: str, gated: bool = False, opening: bool = False) -> str:
+def _inject(
+    mem: Memory, session: str, query: str, scope: str, budget: int, header: str, gated: bool = False, opening: bool = False, skip: tuple = (),
+) -> tuple[str, list[int]]:
+    """The notes a query brings, as text for the host, and their ids. ``skip`` names notes the session is being given anyway."""
     result = mem.retrieve(query, budget - mem.count_tokens(header), scope=scope, min_weight=MIN_WEIGHT, gated=gated)
     if opening:  # with no prompt to go on, a list of edited files only repeats the git log
-        result.items = [item for item in result.items if not item.text.startswith("Edited ")]
+        result.items = [item for item in result.items if not item.text.startswith("Edited ") and item.id not in skip]
         if result.retrieval_id is not None and not mem.narrow_retrieval(result.retrieval_id, [item.id for item in result.items]):
             result.retrieval_id = None
     if result.retrieval_id is not None:
         mem.db.execute("INSERT INTO session_retrievals VALUES (?, ?)", (session, result.retrieval_id))
-    return format_context(result, header)
+    return format_context(result, header), [item.id for item in result.items]
+
+
+def opening_notes(mem: Memory, session: str, scope: str, source: str, skip: tuple = ()) -> str:
+    """What a session is given before it has asked anything: the project's conventions, decisions and commands."""
+    return _inject(mem, session, START_QUERY, scope, SESSION_BUDGET, start_header(source), opening=True, skip=skip)[0]
+
+
+def mark_start(mem: Memory, session: str, source: str) -> None:
+    """Note that a session started, so that its next prompt brings the opening notes."""
+    mem.db.execute(
+        "INSERT INTO session_starts (session, source, started) VALUES (?, ?, ?)"
+        " ON CONFLICT(session) DO UPDATE SET source = excluded.source, started = excluded.started",
+        (session, source, time.time()),
+    )
+
+
+def start_due(mem: Memory, session: str) -> str | None:
+    """The source of the start whose opening notes this prompt should bring, or None once the session has had them.
+
+    A session that memory first hears of through a prompt has just started, whatever the hook of its start is doing.
+    """
+    row = mem.db.execute("SELECT source, started, opened FROM session_starts WHERE session = ?", (session,)).fetchone()
+    if row is not None and row["opened"] is not None and row["opened"] >= (row["started"] or 0.0) - START_SLACK_SECONDS:
+        return None
+    mem.db.execute(
+        "INSERT INTO session_starts (session, opened) VALUES (?, ?) ON CONFLICT(session) DO UPDATE SET opened = excluded.opened",
+        (session, time.time()),
+    )
+    return "startup" if row is None else row["source"]
 
 
 def _count_work(mem: Memory, session: str, edits: int = 0, commands: int = 0, tests: int = 0, lookups: int = 0) -> None:
@@ -186,6 +234,10 @@ def drop_old_sessions(mem: Memory) -> None:
     """Forget sessions that ended long ago, with the prompts that brought them notes: no verdict can reach those any more."""
     old = time.time() - WRAPUP_KEEP_DAYS * 86400
     mem.db.execute("DELETE FROM session_work WHERE at < ?", (old,))
+    mem.db.execute("DELETE FROM session_pauses WHERE at < ?", (old,))
+    mem.db.execute("DELETE FROM scope_sessions WHERE at < ?", (old,))
+    mem.db.execute("DELETE FROM session_starts WHERE coalesce(opened, started, 0) < ? AND coalesce(started, opened, 0) < ?", (old, old))
+    mem.db.execute("DELETE FROM pause_requests WHERE at < ?", (old,))
     mem.db.execute("DELETE FROM session_files WHERE at < ?", (old,))
     mem.db.execute("DELETE FROM session_retrievals WHERE retrieval_id IN (SELECT id FROM retrievals WHERE at < ?)", (old,))
     mem.db.execute("DELETE FROM session_credits WHERE at < ?", (old,))
@@ -345,6 +397,44 @@ def on_tool(mem: Memory, session: str, scope: str, tool: str, tool_input: dict, 
         _count_work(mem, session, lookups=1)
 
 
+def has_notes(mem: Memory, scope: str) -> bool:
+    """Whether memory holds anything a session in this project could be given.
+
+    What the session has been given so far is no guide: the hook of a session's start and the hook of its first prompt
+    can run side by side.
+    """
+    live = "SELECT 1 FROM items WHERE scope IN (?, 'global') AND tier = 'active' AND valid_to IS NULL LIMIT 1"
+    return mem.db.execute(live, (scope,)).fetchone() is not None
+
+
+def on_prompt(mem: Memory, session: str, scope: str, prompt: str, with_start: bool = False) -> str:
+    """What a prompt gets: notes, or the news that memory is off from here on, or nothing while it is off.
+
+    ``with_start`` is for a host whose notes cannot be taken back once given. There the opening notes wait for the first
+    prompt, so that a session whose first words ask for no memory gets none.
+    """
+    mem.settle_pause_request(scope, session, since=time.time() - PAUSE_REQUEST_SECONDS)
+    mem.saw_prompt(scope, session)
+    off = mem.paused(session)
+    if wants_pause(prompt):
+        mem.set_pause(session, True)
+        return PAUSE_NOTICE if INJECT and not off else ""
+    if off:
+        if not wants_resume(prompt):
+            return ""
+        mem.set_pause(session, False)
+    if not INJECT:
+        return ""
+    if wants_fresh(prompt):  # words that may ask for a session without memory: the agent can tell, and no note reaches it meanwhile
+        return FRESH_NOTICE if has_notes(mem, scope) else ""
+    source = start_due(mem, session) if with_start else None
+    if len(prompt.strip()) < MIN_PROMPT_CHARS:
+        return opening_notes(mem, session, scope, source) if source else ""
+    notes, ids = _inject(mem, session, prompt, scope, PROMPT_BUDGET, prompt_header(), GATE)
+    opening = opening_notes(mem, session, scope, source, tuple(ids)) if source else ""
+    return "\n".join(part for part in (opening, notes) if part)[:MAX_CONTEXT_CHARS]
+
+
 def _needs_vectors(event: str, payload: dict) -> bool:
     """Loading the model takes a tenth of a second, which a tool call that writes no note should not pay."""
     if event in ("stop", "compact"):
@@ -363,17 +453,27 @@ def handle(event: str, payload: dict) -> str:
     try:
         if event == "session_start":
             mem.reembed(limit=REEMBED_AT_START)  # notes from a process that started before the model arrived
-            source = payload.get("source", "startup")
-            query = "project conventions decisions commands architecture bugs"
-            return _inject(mem, session, query, scope, SESSION_BUDGET, start_header(source), opening=True)
+            source = str(payload.get("source") or "startup")
+            if payload.get("start_with_prompt") and source != "compact":  # after a compaction the agent works on, with no prompt to wait for
+                mark_start(mem, session, source)
+                return ""
+            if not INJECT or mem.paused(session):
+                return ""
+            return opening_notes(mem, session, scope, source)
         if event == "prompt":
             prompt = str(payload.get("prompt", ""))
-            if len(prompt.strip()) < 8 or prompt.lstrip().startswith("/"):
+            if prompt.lstrip().startswith("/"):
                 return ""
-            return _inject(mem, session, prompt, scope, PROMPT_BUDGET, prompt_header(), GATE)
+            return on_prompt(mem, session, scope, prompt, bool(payload.get("start_with_prompt")))
         if event == "tool":
             tool, tool_input = str(payload.get("tool_name", "")), payload.get("tool_input") or {}
+            if tool.endswith("memory_pause"):  # the hook of the call knows its session, which the MCP server had to take a guess at
+                mem.settle_pause_request(scope, session, calling=True)
+                mem.set_pause(session, not (isinstance(tool_input, dict) and tool_input.get("resume")))
+                return ""
             on_tool(mem, session, scope, tool, tool_input, payload.get("tool_response"), payload.get("cwd"))
+            if not INJECT or mem.paused(session):
+                return ""
             return file_notes(mem, session, scope, payload.get("cwd"), touched_files(tool, tool_input))
         if event == "stop":
             resolve_feedback(mem, session, scope)
@@ -418,7 +518,7 @@ def main(argv: list[str] | None = None) -> int:
         payload = json.load(sys.stdin)
         name = payload.get("hook_event_name") or (argv or sys.argv[1:] or [""])[0]
         event = EVENT_NAMES.get(name, name)
-        context = handle(event, payload)
+        context = handle(event, payload | {"start_with_prompt": True})  # these hosts keep what a hook gave them
         if context and name in ("SessionStart", "UserPromptSubmit", "PostToolUse"):
             print(json.dumps({"hookSpecificOutput": {"hookEventName": name, "additionalContext": context}}))
         elif context and event == "stop":

@@ -14,3 +14,5 @@ Inspect memory with the CLI and report what you find.
 - Which projects have notes: `"${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" scopes`. Notes left under an older name of this project come over with `adopt <scope>`, after the user agrees.
 
 Lines read `[#id date] text`, where the date is the day the note was written. A `superseded` mark means a newer version of the fact exists.
+
+When the user asks for a session without memory, call `memory_pause`. With `resume` it brings memory back.

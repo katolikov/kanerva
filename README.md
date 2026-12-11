@@ -16,6 +16,7 @@ Coding agents start every session from zero. You explain the test command again,
 - **Small context.** You set the budget in tokens, and Kanerva picks the set of notes worth the most per token. Plugins estimate tokens instead of counting them exactly, so treat the limit as close, not exact.
 - **Facts stay current.** Give a fact a key, or write a near-identical note, and the new version replaces the old one. Without a key, `memory_remember` shows your agent the similar notes, and it can retire one with `memory_forget` and `replaced_by`. Old versions stay in history, and every note shows the day it was written beside today's date, newest first.
 - **Quiet when it has nothing.** A gate skips prompts the store looks unable to answer, so unrelated work gets no notes.
+- **Out of the way when you say so.** Ask for a session without memory, in your own words or with `kanerva off`, and no note reaches it.
 - **Notes about the file at hand.** When a session first opens a file, the notes that name it come along.
 - **Private by default.** One SQLite file in your home folder. No account, no cloud, no API key. Known key and token formats are redacted before anything is stored. The only download is the embedding model and its runtime, once, and you can turn that off.
 - **No LLM of its own.** Nothing calls a model on write or read, so memory costs you the tokens it injects, plus one short turn of your own agent when a session with real work ends. You can [turn that off](#session-wrap-up).
@@ -110,6 +111,16 @@ kanerva explain "how do I run the tests?"   # what this prompt would bring here:
 
 The gate is cautious with prompts in plain words. When it holds notes back, `explain` names the value of `KANERVA_GATE_SHIFT` that would have let them through. On plain questions about 20 repositories, a shift of `-3` brought the needed note on 235 of 480 questions against 127, at 85 tokens a prompt against 31. It also speaks more often on prompts that have nothing to do with the project, which is what the gate is there to prevent, so the default stays where it is.
 
+### A session without memory
+
+Fresh research, a second opinion or a demo should start from nothing. Say so in a prompt:
+
+- Words that leave no doubt decide at once, such as `don't use memory for this`, `use everything clean` or `kanerva off`. The phrases are English, and a prompt in other words or another language is your agent's to read. Your agent is told that memory is off, and the session gets no more notes.
+- Other words for a fresh start, such as `from scratch`, can also mean a rewrite. That prompt gets no notes, and your agent is asked which it is. It has the `memory_pause` tool to keep memory out of the whole session.
+- `kanerva on` in a prompt brings memory back, and `KANERVA_INJECT=0` keeps notes out of every session.
+
+A session without memory still saves what it learns. On Claude Code, Codex, Copilot CLI, Gemini CLI, Qwen Code, Devin, Kiro and Hermes the notes of a session's start arrive with its first prompt, so a session that opens with such a request sees none. OpenCode, OpenClaw, Pi, Cline and Amp drop the notes they hold for the session. Cursor gives those notes at the start, and its agent is told to disregard them. Antigravity has no hook on prompts, so there the agent has to call `memory_pause` itself.
+
 ### Bring notes along
 
 ```bash
@@ -177,6 +188,7 @@ Everything is optional.
 | `KANERVA_PROMPT_BUDGET` | `600` | Tokens injected per prompt. |
 | `KANERVA_SESSION_BUDGET` | `400` | Tokens injected at session start. |
 | `KANERVA_FILE_BUDGET` | `150` | Tokens of notes per file. `0` turns file notes off. |
+| `KANERVA_INJECT` | on | `0` gives no session any notes. Notes are still saved, and the `memory_*` tools still answer. |
 | `KANERVA_GATE` | on | `0` injects on every prompt. |
 | `KANERVA_GATE_SHIFT` | `0` | Moves the gate. Below zero it speaks more often, above zero less. `kanerva explain` names the value a prompt needs. |
 | `KANERVA_MIN_WEIGHT` | `0.02` | Skip notes below this estimated probability of being needed. |
