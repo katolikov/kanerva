@@ -19,7 +19,7 @@ Coding agents start every session from zero. You explain the test command again,
 - **Notes about the file at hand.** When a session first opens a file, the notes that name it come along.
 - **Private by default.** One SQLite file in your home folder. No account, no cloud, no API key. Known key and token formats are redacted before anything is stored. The only download is the embedding model and its runtime, once, and you can turn that off.
 - **No LLM of its own.** Nothing calls a model on write or read, so memory costs you the tokens it injects, plus one short turn of your own agent when a session with real work ends. You can [turn that off](#session-wrap-up).
-- **Learns from your agent.** At the end of a session with real work, your agent says which notes helped and which misled it. Kanerva learns from that per project and across projects. So far this has shown no measurable gain or harm, and `KANERVA_LEARN=0` turns it off.
+- **Learns from your agent.** At the end of a session with real work or research, your agent says which notes helped and which misled it. Kanerva learns from that per project and across projects. So far this has shown no measurable gain or harm, and `KANERVA_LEARN=0` turns it off.
 - **Fits your tools.** Plugins for Claude Code, Codex, OpenCode, Copilot CLI and more, plus an MCP server for everything else. The [table](#install) says which ones have been run.
 
 ## Install
@@ -199,7 +199,7 @@ Russian notes get a stemmer and stopwords with no setting. `KANERVA_EMBEDDER=mul
 
 ### Session wrap-up
 
-Only your agent knows what it tried and why, so when a session has done real work it gets one more turn to say which notes helped with `memory_feedback` and to save a short outcome with `memory_remember`. Kanerva calls no model, but that turn costs what any turn costs. It has been run on Claude Code, Codex, OpenCode and Gemini CLI.
+Only your agent knows what it tried and why, so when a session has done real work it gets one more turn to say which notes helped with `memory_feedback` and to save a short outcome with `memory_remember`. Real work is several edits, an edit with a test run, a long run of commands, or research: five pages fetched or searches run. Kanerva calls no model, but that turn costs what any turn costs. It has been run on Claude Code, Codex, OpenCode and Gemini CLI.
 
 ## Use it as a library
 
