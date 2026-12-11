@@ -11,6 +11,7 @@ Inspect memory with the CLI and report what you find.
 - Readable export: `"${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" export memory-export.md`
 - Why a prompt got the notes it did, or none: `"${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" explain "the prompt"`
 - Whether the setup is sound: `"${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" doctor`
+- The guide that tells an agent how to use memory: `"${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" usage`. A copy is kept at the path `usage --path` prints, for `CLAUDE.md` to import.
 - Which projects have notes: `"${CLAUDE_PLUGIN_ROOT}/scripts/run.sh" scopes`. Notes left under an older name of this project come over with `adopt <scope>`, after the user agrees.
 
 Lines read `[#id date] text`, where the date is the day the note was written. A `superseded` mark means a newer version of the fact exists.

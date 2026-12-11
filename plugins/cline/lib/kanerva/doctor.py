@@ -12,7 +12,7 @@ from dataclasses import replace
 
 import numpy as np
 
-from . import __version__
+from . import __version__, guide
 from .paths import db_path, project, repository_root
 
 EMBEDDERS = ("minilm", "multilingual", "static", "off")
@@ -158,6 +158,7 @@ def report(cwd: str | None = None) -> str:
         "Learning": "off" if mode == "0" else f"{mode}: no verdicts yet" if mode in ("auto", "1") else "verdicts are recorded and nothing acts on them",
         "Wrap-up": "on" if hooks.WRAPUP and not hooks.headless() else "off",
         "Last use": "",
+        "Guide": f"{guide.kept_path()}, for an instruction file to name" + ("" if guide.kept_path().exists() else ": `kanerva usage --path` writes it"),
     }
     if path.exists():
         size = sum(part.stat().st_size for part in path.parent.glob(path.name + "*"))
