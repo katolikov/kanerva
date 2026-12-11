@@ -137,6 +137,11 @@ SIMILAR_COSINE = 0.3  # closeness of two notes' vectors, set low because the lis
 _PLACEHOLDER = re.compile(r"\[REDACTED:[\w-]+\]")
 
 
+def day(at: float) -> str:
+    """The day of a moment on the clock of this machine, which is also the clock its agent goes by."""
+    return time.strftime("%Y-%m-%d", time.localtime(at))
+
+
 @dataclass
 class Item:
     id: int
@@ -150,8 +155,13 @@ class Item:
     weight: float = 0.0
     truncated: bool = False
 
+    @property
+    def written(self) -> str:
+        """The day the note was written."""
+        return day(self.created_at)
+
     def render(self) -> str:
-        date = time.strftime("%Y-%m-%d", time.gmtime(self.created_at))
+        date = self.written
         mark = " superseded" if self.superseded else ""
         mark += " excerpt" if self.truncated else ""
         return f"[#{self.id} {date}{mark}] {self.text}"

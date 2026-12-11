@@ -13,7 +13,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from .embed import Embedder, HashingEmbedder
-from .memory import DAY, Memory
+from .memory import DAY, Memory, day
 from .text import split_sentences
 from .validity import activation_score
 
@@ -172,11 +172,11 @@ def expand(mem: Memory, item_id: int) -> list[dict]:
     row = mem.db.execute("SELECT * FROM items WHERE id=?", (item_id,)).fetchone()
     if row is None:
         return []
-    out = [{"id": item_id, "text": row["text"], "kind": row["kind"]}]
+    out = [{"id": item_id, "written": day(row["created_at"]), "text": row["text"], "kind": row["kind"]}]
     for parent in json.loads(row["parents"]):
         source = mem.db.execute("SELECT * FROM items WHERE id=?", (parent,)).fetchone()
         if source is not None:
-            out.append({"id": int(parent), "text": source["text"], "kind": source["kind"]})
+            out.append({"id": int(parent), "written": day(source["created_at"]), "text": source["text"], "kind": source["kind"]})
     return out
 
 
