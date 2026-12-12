@@ -123,7 +123,7 @@ def test_codex_patches_record_each_file(store):
 
 
 def test_process_contract_stays_silent_on_bad_input(store):
-    env = {"KANERVA_HOME": str(store / "kanerva"), "PYTHONPATH": "src", "PATH": "/usr/bin:/bin"}
+    env = {"KANERVA_HOME": str(store / "kanerva"), "PYTHONPATH": "src", "PATH": "/usr/bin:/bin", "KANERVA_EMBEDDER": "off"}
     for arguments in (["copilot", "sessionStart"], ["nobody", "x"], ["copilot"]):
         done = subprocess.run(
             [sys.executable, "-m", "kanerva", "hook-host", *arguments], input="not json", capture_output=True, text=True, env=env,

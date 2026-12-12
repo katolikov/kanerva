@@ -101,7 +101,7 @@ def test_the_hook_prints_context_for_a_tool_call(store):
     remember("client.py hides timeouts.")
     payload = {"session_id": "s1", "cwd": CWD, "hook_event_name": "PostToolUse", "tool_name": "Read",
                "tool_input": {"file_path": "client.py"}, "tool_response": {}}
-    env = {"KANERVA_HOME": str(store / "kanerva"), "PYTHONPATH": str(ROOT / "src"), "PATH": "/usr/bin:/bin"}
+    env = {"KANERVA_HOME": str(store / "kanerva"), "PYTHONPATH": str(ROOT / "src"), "PATH": "/usr/bin:/bin", "KANERVA_EMBEDDER": "off"}
     out = subprocess.run([sys.executable, "-m", "kanerva", "hook"], input=json.dumps(payload), capture_output=True, text=True, env=env, cwd=store)
     answer = json.loads(out.stdout)["hookSpecificOutput"]
     assert answer["hookEventName"] == "PostToolUse" and "hides timeouts" in answer["additionalContext"]
