@@ -164,7 +164,7 @@ def test_compaction_hooks(store):
 
 
 def run_hook(store, body):
-    env = {"KANERVA_HOME": str(store / "kanerva"), "PYTHONPATH": str(ROOT / "src"), "PATH": "/usr/bin:/bin"}
+    env = {"KANERVA_HOME": str(store / "kanerva"), "PYTHONPATH": str(ROOT / "src"), "PATH": "/usr/bin:/bin", "KANERVA_EMBEDDER": "off"}
     return subprocess.run([sys.executable, "-m", "kanerva", "hook"], input=body, capture_output=True, text=True, env=env, cwd=store)
 
 

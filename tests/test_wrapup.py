@@ -202,7 +202,7 @@ def test_the_note_meets_the_secret_filter_and_the_normal_ranking(store):
 
 def run_hook(store, name, env=None, **extra):
     payload = {"session_id": "s1", "cwd": CWD, "hook_event_name": name} | extra
-    base = {"KANERVA_HOME": str(store / "kanerva"), "PYTHONPATH": str(ROOT / "src"), "PATH": "/usr/bin:/bin"}
+    base = {"KANERVA_HOME": str(store / "kanerva"), "PYTHONPATH": str(ROOT / "src"), "PATH": "/usr/bin:/bin", "KANERVA_EMBEDDER": "off"}
     return subprocess.run(
         [sys.executable, "-m", "kanerva", "hook"], input=json.dumps(payload), capture_output=True, text=True,
         env=base | (env or {}), cwd=store,
