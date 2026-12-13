@@ -33,9 +33,9 @@ Or point your config at a checkout:
 - **A session without memory.** Ask for one in a prompt, with `kanerva off` or in your own words, and the notes held for the session are dropped at once. `kanerva on` brings them back. See the [main README](../../README.md#a-session-without-memory).
 - **Ten tools.** `memory_search`, `memory_remember`, `memory_expand`, `memory_edit`, `memory_forget`, `memory_restore`, `memory_feedback`, `memory_pause`, `memory_maintain` and `memory_stats` are available to the model with no MCP setup.
 
-## Tell the model how to use it
+## How the model learns to use it
 
-Kanerva keeps a one-page guide for the model at `~/.kanerva/USAGE.md`: ask memory before searching the project, check a note against the code, and fix a note that proves wrong. Add it to your config:
+The model is told without any setup: a few lines come with the notes of a session's start, and say to ask memory before searching the project, to check a note against the code and to fix a note that proves wrong. `KANERVA_GUIDE=0` leaves them out. The whole guide is one page at `~/.kanerva/USAGE.md`, if you want it in your config as well:
 
 ```jsonc
 // opencode.json
@@ -51,6 +51,7 @@ Kanerva keeps a one-page guide for the model at `~/.kanerva/USAGE.md`: ask memor
 | `KANERVA_SESSION_BUDGET` | `400` | Tokens injected at session start. |
 | `KANERVA_FILE_BUDGET` | `150` | Tokens of notes when a session first touches a file. `0` turns this off. |
 | `KANERVA_INJECT` | on | Set to `0` to give no session any notes. Notes are still saved, and the tools still answer. |
+| `KANERVA_GUIDE` | on | Set to `0` to leave out the lines that tell the model how to use memory. |
 | `KANERVA_GATE` | on | Set to `0` to inject even when the store looks unable to answer a prompt. |
 | `KANERVA_HOME` | `~/.kanerva` | Where the database lives. |
 | `KANERVA_WRAPUP` | on | Set to `0` to stop asking the model for a note when a session with real work ends. It arrives as one synthetic message. `opencode run` exits before it starts, so this needs the TUI or a server. |

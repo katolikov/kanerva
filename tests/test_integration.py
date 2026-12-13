@@ -237,7 +237,7 @@ def test_a_session_start_of_only_edit_trails_logs_nothing(store):
     mem = Memory(db_path())
     mem.write("Edited src/app.py", scope=project_scope("/tmp/project-x"), kind="episodic")
     mem.close()
-    assert hooks.handle("session_start", payload("SessionStart", source="startup")) == ""
+    assert hooks.handle("session_start", payload("SessionStart", source="startup")) == hooks.HOW_TO  # how to use memory, and no note
     mem = Memory(db_path())
     assert mem.db.execute("SELECT count(*) AS n FROM retrievals").fetchone()["n"] == 0
     mem.close()

@@ -34,6 +34,7 @@ SESSION_BUDGET = _setting("KANERVA_SESSION_BUDGET", 400)
 PROMPT_BUDGET = _setting("KANERVA_PROMPT_BUDGET", 600)
 MIN_WEIGHT = _setting("KANERVA_MIN_WEIGHT", 0.02, float)
 INJECT = os.environ.get("KANERVA_INJECT", "1") != "0"  # "0" gives sessions no notes: notes are still saved, and the tools still answer
+GUIDE = os.environ.get("KANERVA_GUIDE", "1") != "0"  # "0" leaves out the lines that tell the agent how to use memory
 GATE = os.environ.get("KANERVA_GATE", "1") != "0"  # say nothing when the store looks unable to answer the prompt
 GATE_SHIFT = _setting("KANERVA_GATE_SHIFT", 0.0, float)  # moves the gate's threshold: below zero it speaks more often, above zero less
 FILE_BUDGET = _setting("KANERVA_FILE_BUDGET", 150)  # tokens of notes when a session first touches a file
@@ -55,6 +56,12 @@ PAUSE_NOTICE = (
 FRESH_NOTICE = (
     "The user asks for a fresh start, so this prompt gets no notes from memory. If that means work without memory, call "
     "memory_pause now and disregard the notes shown so far. If it does not, memory_search brings what memory has."
+)
+HOW_TO = (
+    "How to use this memory: before you read or search the project for how something is done here, call memory_search. A "
+    "note is a lead, so check it against the code, and take today's date, versions and counts from the present. Fix a note "
+    "that proves wrong with memory_edit or memory_forget, and save what a later session will need with memory_remember. If "
+    "the user wants a clean session, call memory_pause."
 )
 START_QUERY = "project conventions decisions commands architecture bugs"  # what a session is given before it has asked anything
 START_SLACK_SECONDS = 30.0  # a host can run the hook of a session's start beside the hook of its first prompt, in either order
@@ -186,8 +193,15 @@ def _inject(
 
 
 def opening_notes(mem: Memory, session: str, scope: str, source: str, skip: tuple = ()) -> str:
-    """What a session is given before it has asked anything: the project's conventions, decisions and commands."""
-    return _inject(mem, session, START_QUERY, scope, SESSION_BUDGET, start_header(source), opening=True, skip=skip)[0]
+    """What a session is given before it has asked anything: how to use memory, and the project's conventions, decisions and commands.
+
+    The lines on how to use it come out of the same budget as the notes, and only where there are notes to use. An agent
+    that is told nothing reads the project first and memory seldom, whatever its instruction files say elsewhere.
+    """
+    how = HOW_TO if GUIDE and mem.count_tokens(HOW_TO) <= SESSION_BUDGET and has_notes(mem, scope) else ""
+    budget = SESSION_BUDGET - (mem.count_tokens(how) if how else 0)
+    notes = _inject(mem, session, START_QUERY, scope, budget, start_header(source), opening=True, skip=skip)[0]
+    return "\n".join(part for part in (how, notes) if part)
 
 
 def mark_start(mem: Memory, session: str, source: str) -> None:
