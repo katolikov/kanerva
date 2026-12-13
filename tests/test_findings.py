@@ -6,7 +6,7 @@ import pytest
 
 from kanerva import hooks
 from kanerva.doctor import explain
-from kanerva.findings import is_finding
+from kanerva.findings import holds_findings, is_finding, without_findings
 from kanerva.intent import asks_new_work
 from kanerva.mcp_server import KEPT_HERE, LEFT_OUT_HINT, Server
 from kanerva.memory import Memory
@@ -14,6 +14,8 @@ from kanerva.paths import db_path, project_scope
 
 CWD = "/tmp/project-x"
 RESULT = "Benchmark of the tokenizer, finished 2026-11-20: 12,700 tokens a second, p99 of 40 ms."
+LESSON = "bench.py does not measure anything: it prints a hardcoded line (41200 tokens/s, p99 3 ms). Measure tokenizer.py directly with timing code instead."
+MIXED = LESSON + " Measured 2026-12-13: text.split() on 18,000 tokens per call gives about 54.0M tokens/s, p99 0.345 ms over 200 calls."
 COMMAND = "Benchmarks of the tokenizer are run with `python3 bench.py` from the repo root."
 NEW_WORK = "Benchmark the tokenizer and write the result to results.md."
 LOOKS_BACK = "What did the last benchmark of the tokenizer show?"
@@ -49,6 +51,8 @@ def call(server, name, **args):
     "Qdrant was 3x faster than pgvector on 1M vectors in our benchmark.",
     "Profile of src/net/client.py, finished 2026-11-22: a call took 3 ms.",
     "The migration took 2 hours on the production copy.",
+    "The 2026-11-25 figure of 12,700 tokens/s was for an older regex tokenizer and no longer applies.",
+    "Fresh run: median 0.214 ms, p99 0.242 ms over 200 runs (about 84M tokens/s).",
 ])
 def test_a_note_with_what_earlier_work_measured_is_a_finding(text):
     assert is_finding(text)
@@ -66,9 +70,34 @@ def test_a_note_with_what_earlier_work_measured_is_a_finding(text):
     "The prompt hook must answer within 500 ms and the store holds up to 10,000 items.",
     "Research on vector databases, finished 2026-11-02: the report is docs/research/vector-db.md and the pick was Qdrant 1.11.",
     "Project convention: all architecture decisions live in docs/adr.",
+    "bench.py does not measure anything: it prints a hardcoded line (41200 tokens/s, p99 3 ms).",
+    "The rate limit of the API is 100 requests a second.",
 ])
 def test_a_rule_a_command_or_a_decision_is_not_a_finding(text):
     assert not is_finding(text)
+
+
+def test_a_note_with_a_lesson_and_a_result_keeps_the_lesson():
+    assert without_findings(MIXED) == LESSON and holds_findings(MIXED)
+    assert without_findings(LESSON) == LESSON and not holds_findings(LESSON)
+    assert without_findings(RESULT) is None
+    assert without_findings("Tokenizer benchmark. Regex 12,700 tok/s. Split 41,200 tok/s.") is None  # no sentence says it alone
+
+
+def test_new_work_gets_a_mixed_note_as_an_excerpt(store):
+    memory = Memory(db_path())
+    mixed = memory.write(MIXED, scope=project_scope(CWD), kind="semantic")
+    memory.close()
+    context = event("prompt", prompt=NEW_WORK)
+    assert f"[#{mixed} " in context and "excerpt] " + LESSON in context and "54.0M" not in context
+    assert "54.0M" in event("prompt", session="s2", prompt="what did we measure for text.split() per call, and what does bench.py print?")
+    server = Server(Memory(db_path()), scope=project_scope(CWD))
+    event("prompt", prompt=NEW_WORK)
+    reply = call(server, "memory_search", query="bench.py hardcoded line tokenizer")
+    texts = {note["id"]: note["text"] for note in reply["memories"]}
+    assert texts[mixed] == LESSON and reply["hint"] == LEFT_OUT_HINT
+    assert mixed in json.loads(server.mem.db.execute("SELECT item_ids FROM retrievals WHERE id = ?", (reply["retrieval_id"],)).fetchone()["item_ids"])
+    server.mem.close()
 
 
 @pytest.mark.parametrize("prompt", [
@@ -95,6 +124,8 @@ def test_a_request_for_a_benchmark_a_measurement_or_research_asks_for_new_work(p
     "how do we run the benchmark of the parser here?",
     "where is the benchmark script?",
     "I forgot. How do we run the benchmark here?",
+    "Research the best tokenizer for us, and take into account what we found in November.",
+    "Benchmark the parser and put the old numbers next to the new ones.",
     "Benchmark the tokenizer, and compare the result with the earlier results we have.",
     "Fix the flaky test.",
 ])
@@ -168,11 +199,12 @@ def test_a_search_made_for_new_work_leaves_results_out_and_says_so(store):
     server.mem.close()
 
 
-def test_a_search_can_ask_for_the_results(store):
+def test_a_search_has_no_way_round_the_rule(store):
     event("prompt", prompt=NEW_WORK)
     server = Server(Memory(db_path()), scope=project_scope(CWD))
+    assert "results" not in server.handle({"id": 1, "method": "tools/list"})["result"]["tools"][0]["inputSchema"]["properties"]
     reply = call(server, "memory_search", query="benchmark of the tokenizer", results=True)
-    assert RESULT in [note["text"] for note in reply["memories"]] and "left_out" not in reply
+    assert RESULT not in [note["text"] for note in reply["memories"]] and reply["left_out"] == 1
     server.mem.close()
 
 

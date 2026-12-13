@@ -11,7 +11,7 @@ from typing import Any, Callable
 
 from . import __version__, guide
 from .consolidate import consolidate, expand, forget
-from .findings import is_finding
+from .findings import for_new_work, holds_findings
 from .memory import Memory, _user_embedder, open_store
 from .paths import db_path
 from .text import content_terms
@@ -31,11 +31,7 @@ TOOLS: dict[str, dict] = {
         ),
         "inputSchema": {
             "type": "object",
-            "properties": {
-                "query": {"type": "string"},
-                "budget": {"type": "integer", "default": 800},
-                "results": {"type": "boolean", "description": "Also bring what earlier work measured or found, when the user asks for it."},
-            },
+            "properties": {"query": {"type": "string"}, "budget": {"type": "integer", "default": 800}},
             "required": ["query"],
         },
     },
@@ -152,8 +148,8 @@ PAUSED_REPLY = (
 )
 KEPT_HERE = "Saved for this project only: what one project measured or found is not a fact about every project."
 LEFT_OUT_HINT = (
-    "The user asked for new work, so notes that hold the results of earlier work were left out. Pass results=true only if "
-    "the user asks for those results or for a comparison."
+    "The user asked for new work, so the results of earlier work were left out of these notes. They are given when the "
+    "user asks for earlier results or for a comparison with them."
 )
 MISLED_HINT = (
     "A note that misled you misleads the next session too, so fix each one now: memory_edit with its id and what is true, or "
@@ -212,21 +208,22 @@ class Server:
         if name == "memory_search":
             result = self.mem.retrieve(args["query"], int(args.get("budget", 800)), scope=self.scope)
             items = result.items
-            if not args.get("results") and self.mem.asked_new_work(self.scope):  # the prompt this call serves, as far as the server can tell
-                items = [item for item in items if not is_finding(item.text)]
+            if self.mem.asked_new_work(self.scope):  # the prompt this call serves, as far as the server can tell
+                items = for_new_work(items, self.mem.count_tokens)
             left_out = len(result.items) - len(items)
+            cut = left_out or any(new is not old for new, old in zip(items, result.items))
             if left_out and result.retrieval_id is not None and not self.mem.narrow_retrieval(result.retrieval_id, [item.id for item in items]):
                 result.retrieval_id = None
             reply = {
                 "retrieval_id": result.retrieval_id,
-                "tokens": sum(item.tokens + self.mem.config.item_overhead for item in items) if left_out else result.tokens,
+                "tokens": sum(item.tokens + self.mem.config.item_overhead for item in items) if cut else result.tokens,
                 "memories": [{"id": i.id, "written": i.written, "text": i.text, "superseded": i.superseded} for i in items],
             }
-            if left_out:
+            if cut:
                 reply |= {"left_out": left_out, "hint": LEFT_OUT_HINT}
             return reply
         if name == "memory_remember":
-            everywhere = args.get("scope") == "global" and not is_finding(args["text"])
+            everywhere = args.get("scope") == "global" and not holds_findings(args["text"])
             item = self.mem.write(
                 args["text"], scope="global" if everywhere else self.scope, kind="semantic", key=args.get("key"), pinned=bool(args.get("pinned"))
             )

@@ -129,7 +129,7 @@ A session without memory still saves what it learns. On Claude Code, Codex, Copi
 A note that holds what an earlier benchmark, measurement or piece of research gave is history. An agent that is asked for the same kind of work again, and sees those numbers, tends to carry them into the new result. So such notes are kept out of work that is asked to be done anew:
 
 - The notes of a session's start hold none of them.
-- A prompt that asks for a benchmark, a measurement or research, and says nothing of earlier runs, gets the notes on how the work is done here and not the results of the last time. `memory_search` follows the same rule while that prompt is being served, and says how many notes it left out.
+- A prompt that asks for a benchmark, a measurement or research, and says nothing of earlier runs, gets the notes on how the work is done here and not the results of the last time. A note that holds both, such as a lesson on how to measure with the numbers that were measured, comes as an excerpt without the numbers. `memory_search` follows the same rule while that prompt is being served, says so, and has no option to get round it.
 - A prompt that looks back, such as `compare with the previous run` or `what did the last benchmark show?`, gets them as before.
 - What one project measured or found is saved in that project, also when the agent asks to save it for all of them.
 
