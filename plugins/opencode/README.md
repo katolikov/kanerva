@@ -31,11 +31,12 @@ Or point your config at a checkout:
 - **Notes about files.** When a session first reads or edits a file, notes that name it are held for the next model request. Run on 2.2.4 with a stub model, where they arrive one request after the file is read.
 - **Automatic capture.** Edits, test commands and compaction summaries are stored as you work. Secrets are redacted first.
 - **A session without memory.** Ask for one in a prompt, with `kanerva off` or in your own words, and the notes held for the session are dropped at once. `kanerva on` brings them back. See the [main README](../../README.md#a-session-without-memory).
+- **New work from new results.** A prompt that asks for a benchmark, a measurement or research gets the notes on how the work is done here, and not the results of the last time. See the [main README](../../README.md#new-work-from-new-results).
 - **Ten tools.** `memory_search`, `memory_remember`, `memory_expand`, `memory_edit`, `memory_forget`, `memory_restore`, `memory_feedback`, `memory_pause`, `memory_maintain` and `memory_stats` are available to the model with no MCP setup.
 
 ## How the model learns to use it
 
-The model is told without any setup: a few lines come with the notes of a session's start, and say to ask memory before searching the project, to check a note against the code and to fix a note that proves wrong. `KANERVA_GUIDE=0` leaves them out. The whole guide is one page at `~/.kanerva/USAGE.md`, if you want it in your config as well:
+The model is told without any setup: a few lines come with the notes of a session's start, and say to ask memory before searching the project, to check a note against the code, to produce the results of new work fresh and to fix a note that proves wrong. `KANERVA_GUIDE=0` leaves them out. The whole guide is one page at `~/.kanerva/USAGE.md`, if you want it in your config as well:
 
 ```jsonc
 // opencode.json

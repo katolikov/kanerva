@@ -253,6 +253,7 @@ class Memory:
         self._add_column("chances", "chances REAL NOT NULL DEFAULT 0")
         self._add_column("found", "found REAL NOT NULL DEFAULT 0")
         self._add_column("vector", "vector BLOB", "retrievals")
+        self._add_column("new_work", "new_work INTEGER NOT NULL DEFAULT 0", "scope_sessions")
         self._upgrade_index()
         self.hazard_prior = hazard_prior
         self.hazards: dict[str, HazardPosterior] = {}
@@ -1104,9 +1105,21 @@ class Memory:
         else:
             self.db.execute("DELETE FROM session_pauses WHERE session = ?", (session,))
 
-    def saw_prompt(self, scope: str | None, session: str, now: float | None = None) -> None:
-        """Note which session a project's newest prompt came from: the session an agent's ``memory_pause`` call is taken to mean."""
-        self.db.execute("INSERT OR REPLACE INTO scope_sessions VALUES (?, ?, ?)", (scope, session, time.time() if now is None else now))
+    def saw_prompt(self, scope: str | None, session: str, now: float | None = None, new_work: bool = False) -> None:
+        """Note which session a project's newest prompt came from, and whether it asked for new work.
+
+        The MCP server is told neither. A call to one of its tools follows a prompt, so the server takes the call to come
+        from that session and to serve that prompt.
+        """
+        self.db.execute(
+            "INSERT OR REPLACE INTO scope_sessions (scope, session, at, new_work) VALUES (?, ?, ?, ?)",
+            (scope, session, time.time() if now is None else now, int(new_work)),
+        )
+
+    def asked_new_work(self, scope: str | None, session: str | None = None) -> bool:
+        """Whether the newest prompt of a project asked for new work, and came from ``session`` if one is named."""
+        row = self.db.execute("SELECT session, new_work FROM scope_sessions WHERE scope IS ?", (scope,)).fetchone()
+        return row is not None and bool(row["new_work"]) and session in (None, row["session"])
 
     def request_pause(self, scope: str | None, resume: bool = False, now: float | None = None) -> str | None:
         """Take memory out of the session whose agent is asking, or bring it back, and return that session if one is known.
@@ -1216,11 +1229,16 @@ class Memory:
         ids, wanted = json.loads(row["item_ids"]), set(keep)
         if not wanted & set(ids):
             self.db.execute("DELETE FROM retrievals WHERE id = ?", (retrieval_id,))
+            self.db.execute("DELETE FROM gate_log WHERE retrieval_id = ?", (retrieval_id,))
             return False
         x = np.frombuffer(row["features"], dtype=np.float64).reshape(len(ids), -1)
         mask = np.array([i in wanted for i in ids], dtype=bool)
         self.db.execute("UPDATE retrievals SET item_ids = ?, features = ? WHERE id = ?",
                         (json.dumps([i for i, k in zip(ids, mask) if k]), x[mask].tobytes(), retrieval_id))
+        logged = self.db.execute("SELECT ratios FROM gate_log WHERE retrieval_id = ?", (retrieval_id,)).fetchone()
+        if logged is not None:  # one ratio a note, in the order of the notes
+            ratios = [ratio for ratio, k in zip(json.loads(logged["ratios"]), mask) if k]
+            self.db.execute("UPDATE gate_log SET ratios = ? WHERE retrieval_id = ?", (json.dumps(ratios), retrieval_id))
         return True
 
     def feedback(self, retrieval_id: int, rewards: dict[int, float], misled: Iterable[int] = (), session: str | None = None, save: bool = True) -> int:

@@ -88,6 +88,7 @@ def _one(db: sqlite3.Connection, sql: str, args: tuple = ()):
 def _store(db: sqlite3.Connection, scope: str, vector_size: int | None, problems: list[str]) -> dict[str, str]:
     """What the store holds, by the label of its line in the report."""
     from . import hooks
+    from .findings import is_finding
     from .learning import _record, learning_on, tuning
 
     live = "tier='active' AND valid_to IS NULL"
@@ -102,6 +103,13 @@ def _store(db: sqlite3.Connection, scope: str, vector_size: int | None, problems
         "Notes": f"{total} live in {_count(scopes, 'scope')}, {superseded} superseded, {archived} archived",
         "Here": f"{_count(own, 'note')} of this project" + (f", the newest written {_ago(newest)}" if own else "") + f", and {_count(shared, 'global note')}",
     }
+    notes = db.execute(f"SELECT scope, text FROM items WHERE {live} AND kind<>'episodic' AND scope IN (?, 'global')", (scope,)).fetchall()
+    held, wide = (sum(is_finding(text) for where, text in notes if (where == "global") == everywhere) for everywhere in (False, True))
+    if held or wide:
+        lines["Results"] = (
+            f"{_count(held, 'note')} of this project and {_count(wide, 'global note')} hold what earlier work measured or found, and stay "
+            "out of a prompt that asks for new work" + (". Every project is shown a global note: `kanerva --scope global list` lists them" if wide else "")
+        )
     if vector_size is not None:
         waiting = _one(db, f"SELECT count(*) FROM items WHERE {live} AND (embedding IS NULL OR length(embedding) <> ?)", (vector_size,))
         if waiting:
@@ -148,6 +156,7 @@ def report(cwd: str | None = None) -> str:
         "Project": f"{scope} at {repository_root(cwd)}",
         "Notes": "",
         "Here": "",
+        "Results": "",
         "Search": search,
         "Vectors": "",
         "Paused": "",
@@ -185,7 +194,8 @@ def report(cwd: str | None = None) -> str:
 def explain(prompt: str, cwd: str | None = None, top: int = 12) -> str:
     """What the prompt hook would do with ``prompt`` in this project, and why. Nothing is injected or recorded."""
     from . import hooks
-    from .intent import corrects, wants_fresh, wants_pause
+    from .findings import is_finding
+    from .intent import asks_new_work, corrects, wants_fresh, wants_pause
     from .learning import PROBE_FLOOR, probes
 
     if wants_pause(prompt):
@@ -199,6 +209,9 @@ def explain(prompt: str, cwd: str | None = None, top: int = 12) -> str:
             lines.append("Asks     for a fresh start: the hook holds the notes below back, and leaves it to the agent to turn memory off")
         elif corrects(prompt):
             lines.append("Asks     the agent to fix the note it went by, since the prompt says that something was wrong")
+        new_work = asks_new_work(prompt)
+        if new_work:
+            lines.append("Asks     for new work, so notes that hold the results of earlier work are left out")
         prepared = mem.prepare(prompt, time.time(), scope)
         problem = prepared.problem
         if problem is None:
@@ -225,13 +238,17 @@ def explain(prompt: str, cwd: str | None = None, top: int = 12) -> str:
         result = mem.select(prepared, budget, record=False, min_weight=hooks.MIN_WEIGHT, gated=hooks.GATE)
         shown = {item.id for item in result.items}
         floor = hooks.MIN_WEIGHT * (PROBE_FLOOR if probe else mem.tuning.floor)
-        lines.append(f"Shown    {len(shown)} of {len(prepared.candidates.ids)} candidates, {result.tokens} of {result.budget} tokens")
+        history = {i for i in shown if new_work and is_finding(prepared.rows[i]["text"])}
+        tokens = result.tokens - sum(item.tokens + mem.config.item_overhead for item in result.items if item.id in history)
+        lines.append(f"Shown    {len(shown) - len(history)} of {len(prepared.candidates.ids)} candidates, {tokens} of {result.budget} tokens")
         lines.append("  weight  tokens  note")
         count = len(prepared.candidates.ids)
         for index in np.argsort(-problem.weights[:count], kind="stable")[:top]:
             row = prepared.rows[prepared.candidates.ids[index]]
             weight = float(problem.weights[index])
-            if row["id"] in shown:
+            if row["id"] in shown and new_work and is_finding(row["text"]):
+                status = "left out as the result of earlier work"
+            elif row["id"] in shown:
                 status = "shown"
             elif closed and not probe:
                 status = "held back by the gate"

@@ -12,6 +12,10 @@ Kanerva keeps notes from earlier sessions on this machine: one set for each proj
 
 Every note shows the day it was written, and what it says may have changed since. Before you use data from a note, such as a figure, a version, a status, a price or anything "latest", check it against the code or a fresh source. When you save a note, say where its data came from, and write a day in full, such as 2026-12-12, and never "today" or "last week".
 
+## New work
+
+A note about earlier work is history, and it is not material for new work. When the user asks for a new benchmark, a measurement or research, produce every result in this session, and keep the results of earlier runs out of it. Bring them in only when the user asks for them or for a comparison. For a prompt that asks for new work Kanerva leaves such notes out, and `memory_search` says how many it left out: pass `results: true` when the user wants them.
+
 ## Keep it true
 
 - When a note proves wrong or out of date, fix it in the same turn: `memory_edit` with its id and what is true, or `memory_forget` when nothing of it holds. A note that stays wrong comes back in the next session.
@@ -21,7 +25,7 @@ Every note shows the day it was written, and what it says may have changed since
 
 ## Save what a later session needs
 
-Save a decision and its reason, a convention, a command that worked, the cause of a bug, and what the user prefers. Keep one fact to a note, under 60 words, with names in full. Give a `key`, such as `cmd:test` or `config:db-url`, to a fact that may change, so that its next value replaces it. Use `scope: "global"` for what holds in every project. Leave out secrets, what the code or the git log already says, and the story of the session.
+Save a decision and its reason, a convention, a command that worked, the cause of a bug, and what the user prefers. Keep one fact to a note, under 60 words, with names in full. Give a `key`, such as `cmd:test` or `config:db-url`, to a fact that may change, so that its next value replaces it. Use `scope: "global"` for what holds in every project, such as how the user likes to work. What one project measured or found stays in that project. Leave out secrets, what the code or the git log already says, and the story of the session.
 
 ## When the user wants a clean session
 

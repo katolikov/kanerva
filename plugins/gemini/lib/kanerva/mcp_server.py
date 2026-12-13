@@ -11,6 +11,7 @@ from typing import Any, Callable
 
 from . import __version__, guide
 from .consolidate import consolidate, expand, forget
+from .findings import is_finding
 from .memory import Memory, _user_embedder, open_store
 from .paths import db_path
 from .text import content_terms
@@ -30,7 +31,11 @@ TOOLS: dict[str, dict] = {
         ),
         "inputSchema": {
             "type": "object",
-            "properties": {"query": {"type": "string"}, "budget": {"type": "integer", "default": 800}},
+            "properties": {
+                "query": {"type": "string"},
+                "budget": {"type": "integer", "default": 800},
+                "results": {"type": "boolean", "description": "Also bring what earlier work measured or found, when the user asks for it."},
+            },
             "required": ["query"],
         },
     },
@@ -45,7 +50,10 @@ TOOLS: dict[str, dict] = {
             "properties": {
                 "text": {"type": "string"},
                 "key": {"type": "string"},
-                "scope": {"type": "string", "enum": ["project", "global"], "default": "project"},
+                "scope": {
+                    "type": "string", "enum": ["project", "global"], "default": "project",
+                    "description": "`global` is for what holds in every project, such as how the user likes to work. What one project did or found is never global.",
+                },
                 "pinned": {"type": "boolean", "default": False},
             },
             "required": ["text"],
@@ -133,13 +141,19 @@ INSTRUCTIONS = (
     "same turn, as the result says. Notes say what is true now, so a status, count, amount or plan that a newer note updates "
     "is out of date even if it was right when written, while an event on a date stays. Ask memory first: a question about "
     "how this project does something, such as a command, a procedure, a convention, a decision or a known problem, goes to "
-    "memory_search before you read or search any file. Then check what memory says against the code or a fresh source, "
-    "since the data in a note may be out of date. When a note proves wrong or the user corrects it, fix it in the same turn "
-    "with memory_edit or memory_forget. When the user wants a clean start or work without memory, call memory_pause."
+    "memory_search before you read or search any file. Then check what memory says against the code. For a new benchmark, "
+    "measurement or research, produce the results fresh and leave earlier results out unless the user asks for them. When a "
+    "note proves wrong or the user corrects it, fix it in the same turn with memory_edit or memory_forget. When the user "
+    "wants a clean start or work without memory, call memory_pause."
 )
 PAUSED_REPLY = (
     "No more notes will reach this session. Disregard the ones shown so far, and search memory only if the user asks for it. "
     "What the session learns can still be saved."
+)
+KEPT_HERE = "Saved for this project only: what one project measured or found is not a fact about every project."
+LEFT_OUT_HINT = (
+    "The user asked for new work, so notes that hold the results of earlier work were left out. Pass results=true only if "
+    "the user asks for those results or for a comparison."
 )
 MISLED_HINT = (
     "A note that misled you misleads the next session too, so fix each one now: memory_edit with its id and what is true, or "
@@ -197,17 +211,28 @@ class Server:
     def _call(self, name: str, args: dict) -> Any:
         if name == "memory_search":
             result = self.mem.retrieve(args["query"], int(args.get("budget", 800)), scope=self.scope)
-            return {
+            items = result.items
+            if not args.get("results") and self.mem.asked_new_work(self.scope):  # the prompt this call serves, as far as the server can tell
+                items = [item for item in items if not is_finding(item.text)]
+            left_out = len(result.items) - len(items)
+            if left_out and result.retrieval_id is not None and not self.mem.narrow_retrieval(result.retrieval_id, [item.id for item in items]):
+                result.retrieval_id = None
+            reply = {
                 "retrieval_id": result.retrieval_id,
-                "tokens": result.tokens,
-                "memories": [{"id": i.id, "written": i.written, "text": i.text, "superseded": i.superseded} for i in result.items],
+                "tokens": sum(item.tokens + self.mem.config.item_overhead for item in items) if left_out else result.tokens,
+                "memories": [{"id": i.id, "written": i.written, "text": i.text, "superseded": i.superseded} for i in items],
             }
+            if left_out:
+                reply |= {"left_out": left_out, "hint": LEFT_OUT_HINT}
+            return reply
         if name == "memory_remember":
-            scope = "global" if args.get("scope") == "global" else self.scope
+            everywhere = args.get("scope") == "global" and not is_finding(args["text"])
             item = self.mem.write(
-                args["text"], scope=scope, kind="semantic", key=args.get("key"), pinned=bool(args.get("pinned"))
+                args["text"], scope="global" if everywhere else self.scope, kind="semantic", key=args.get("key"), pinned=bool(args.get("pinned"))
             )
             reply: dict = {"id": item}
+            if args.get("scope") == "global" and not everywhere:
+                reply |= {"scope": "project", "note": KEPT_HERE}
             similar = [] if item is None else self.mem.similar(args["text"], self.scope, exclude=(item,))
             if similar:
                 reply["similar"] = [{"id": note.id, "text": short_note(note.text, args["text"])} for note in similar]
