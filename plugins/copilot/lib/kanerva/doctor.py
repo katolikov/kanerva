@@ -107,8 +107,8 @@ def _store(db: sqlite3.Connection, scope: str, vector_size: int | None, problems
     held, wide = (sum(holds_findings(text) for where, text in notes if (where == "global") == everywhere) for everywhere in (False, True))
     if held or wide:
         lines["Results"] = (
-            f"{_count(held, 'note')} of this project and {_count(wide, 'global note')} hold what earlier work measured or found, and stay "
-            "out of a prompt that asks for new work" + (". Every project is shown a global note: `kanerva --scope global list` lists them" if wide else "")
+            f"{_count(held, 'note')} of this project and {_count(wide, 'global note')} hold what earlier work measured or found, which "
+            "stays out of a prompt that asks for new work" + (". Every project is shown a global note: `kanerva --scope global list` lists them" if wide else "")
         )
     if vector_size is not None:
         waiting = _one(db, f"SELECT count(*) FROM items WHERE {live} AND (embedding IS NULL OR length(embedding) <> ?)", (vector_size,))
