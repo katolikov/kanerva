@@ -108,10 +108,10 @@ def prepare(notes: list[dict], files: dict[str, str], plugin: Path, folder: Path
     return home, project
 
 
-def run_agent(prompts: list[str], project: Path, home: Path, plugin: Path, extra: dict | None = None) -> dict:
+def run_agent(prompts: list[str], project: Path, home: Path, plugin: Path, extra: dict | None = None, tools: list[str] = TOOLS) -> dict:
     env = {k: v for k, v in os.environ.items() if k not in SESSION_VARIABLES} | {"KANERVA_HOME": str(home)} | (extra or {})
     command = ["claude", "-p", "--plugin-dir", str(plugin), "--model", MODEL, "--setting-sources", "project", "--no-session-persistence",
-               "--allowedTools", *TOOLS, "--max-budget-usd", MAX_USD, "--output-format", "stream-json", "--verbose"]
+               "--allowedTools", *tools, "--max-budget-usd", MAX_USD, "--output-format", "stream-json", "--verbose"]
     if len(prompts) == 1:  # as a person starts a session from a shell
         done = subprocess.run([*command[:2], prompts[0], *command[2:]], cwd=project, env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=420)
     else:  # a second prompt can only come in as a stream
