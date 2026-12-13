@@ -77,6 +77,7 @@ _LOOKS_BACK = re.compile(
     r"\b(?:previous\w*|earlier|prior|baseline\w*|histor\w+|regress\w+|trend\w*|(?:than|as|from|did) before|in the past"
     r"|past (?:runs?|results?|benchmarks?|work|research|experiments?|measurements?)"
     r"|last (?:time|run|week|month|year|one|benchmark\w*|results?|experiment\w*|research|measurements?)"
+    r"|old (?:results?|numbers?|figures?|data|benchmarks?|runs?|measurements?)|what we (?:found|had|got|measured|saw|did|know)"
     r"|memory says|your memory|notes? (?:say|says|said)|kanerva|remember\w*|recall(?:ed|s)?|did we|have we|we already)\b"
     # a question about the project, where a sentence opens
     r"|(?:^|[.!?:]\s+)[\"'\s]*(?:how (?:do|did|does|should|can|could|would) (?:we|i|you|one)|what(?:'s| is| are| was| were| did| do| does)"

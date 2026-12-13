@@ -16,7 +16,7 @@ from dataclasses import replace
 
 from . import guide
 from .consolidate import consolidate
-from .findings import is_finding
+from .findings import for_new_work
 from .intent import asks_new_work, corrects, wants_fresh, wants_pause, wants_resume
 from .learning import GATE_WINDOW, Tuning, learning_on, tuning
 from .memory import Memory, open_store
@@ -182,15 +182,16 @@ def _inject(
 ) -> tuple[str, list[int]]:
     """The notes a query brings, as text for the host, and their ids.
 
-    ``skip`` names notes the session is being given anyway. Without ``findings``, notes that record what earlier work
-    measured or found stay out: they are history, and an agent that sees them carries them into work it was asked to do anew.
+    ``skip`` names notes the session is being given anyway. Without ``findings``, what earlier work measured or found
+    stays out: it is history, and an agent that sees it carries it into work it was asked to do anew. A note that holds
+    more than that comes as an excerpt.
     """
     result = mem.retrieve(query, budget - mem.count_tokens(header), scope=scope, min_weight=MIN_WEIGHT, gated=gated)
     chosen = len(result.items)
     if opening:  # with no prompt to go on, a list of edited files only repeats the git log
         result.items = [item for item in result.items if not item.text.startswith("Edited ") and item.id not in skip]
     if not findings:
-        result.items = [item for item in result.items if not is_finding(item.text)]
+        result.items = for_new_work(result.items, mem.count_tokens)
     if len(result.items) < chosen:
         if result.retrieval_id is not None and not mem.narrow_retrieval(result.retrieval_id, [item.id for item in result.items]):
             result.retrieval_id = None
@@ -389,7 +390,7 @@ def file_notes(mem: Memory, session: str, scope: str, cwd: str | None, paths: li
         budget = min(FILE_BUDGET, FILE_SESSION_BUDGET - spent)
         items = mem.about_file(name, budget, scope, seen) if budget > 0 else []
         if new_work:
-            items = [item for item in items if not is_finding(item.text)]
+            items = for_new_work(items, mem.count_tokens)
         tokens = sum(item.tokens + mem.config.item_overhead for item in items)
         mem.db.execute("INSERT INTO session_files VALUES (?, ?, ?, ?, ?)",
                        (session, name, time.time(), tokens, json.dumps([item.id for item in items])))

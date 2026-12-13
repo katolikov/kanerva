@@ -14,7 +14,7 @@ Every note shows the day it was written, and what it says may have changed since
 
 ## New work
 
-A note about earlier work is history, and it is not material for new work. When the user asks for a new benchmark, a measurement or research, produce every result in this session, and keep the results of earlier runs out of it. Bring them in only when the user asks for them or for a comparison. For a prompt that asks for new work Kanerva leaves such notes out, and `memory_search` says how many it left out: pass `results: true` when the user wants them.
+A note about earlier work is history, and it is not material for new work. When the user asks for a new benchmark, a measurement or research, produce every result in this session, and keep the results of earlier runs out of it. Bring them in only when the user asks for them or for a comparison. For a prompt that asks for new work Kanerva leaves the results of earlier work out of the notes it gives, and `memory_search` does the same and says so. A note marked `excerpt` has had them cut. They are given again when the user asks for earlier results or for a comparison.
 
 ## Keep it true
 
