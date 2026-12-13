@@ -40,10 +40,9 @@ export async function setupV2(ctx: any, run: Runner, launch: Launch) {
     for await (const event of events) {
       const sessionID = event.data?.sessionID
       if (!sessionID) continue
-      if (event.type === "session.created") {
-        if (event.data.parentID) bridge.subagent(sessionID)
-        await bridge.sessionStart(sessionID)
-      }
+      // V2 serves every project from one process and sends each plugin instance the events of all of them, so a
+      // session starts here with its first prompt, which only its own project's instance is given.
+      if (event.type === "session.created" && event.data.parentID) bridge.subagent(sessionID)
       // A plugin on V2 sees a finished run as `session.execution.succeeded`; 2.2.4 does not pass it `session.idle`.
       if (event.type === "session.idle" || event.type === "session.execution.succeeded") bridge.idle(sessionID)
       if (event.type === "session.deleted") bridge.close(sessionID)
@@ -72,6 +71,7 @@ export async function serverV1({ client, directory }: any, run: Runner, launch: 
       if (!sessionID) return
       if (event.type === "session.created") {
         if (properties.info?.parentID) bridge.subagent(sessionID)
+        bridge.adopt(sessionID)
         await bridge.sessionStart(sessionID)
       }
       if (event.type === "session.idle") bridge.idle(sessionID)

@@ -152,18 +152,31 @@ test("prompt text keeps only text parts the user wrote", () => {
 test("a stop that asks for a note hands it to the model", async () => {
   const sent: Array<[string, string]> = []
   const bridge = new Bridge(async (event) => (event === "stop" ? "write a note" : ""), "/repo", async (id, text) => sent.push([id, text]))
+  await bridge.prompt("s1", "fix the build")
   bridge.idle("s1")
   await bridge.flush()
   assert.deepEqual(sent, [["s1", "write a note"]])
 })
 
+test("a session of another project is left alone", async () => {
+  const { bridge, calls } = fake()
+  bridge.subagent("theirs")
+  bridge.idle("theirs")
+  bridge.compacted("theirs", "they use tox")
+  bridge.close("theirs")
+  await bridge.flush()
+  assert.deepEqual(calls, [])
+})
+
 test("a quiet stop sends nothing, and a stop without a route for it is dropped", async () => {
   const sent: string[] = []
   const quiet = new Bridge(async () => "", "/repo", async (id) => sent.push(id))
+  quiet.adopt("s1")
   quiet.idle("s1")
   await quiet.flush()
   assert.deepEqual(sent, [])
   const noRoute = new Bridge(async () => "write a note", "/repo")
+  noRoute.adopt("s1")
   noRoute.idle("s1")
   await noRoute.flush()
 })
@@ -172,6 +185,8 @@ test("a subagent's session is not asked for a note", async () => {
   const sent: string[] = []
   const bridge = new Bridge(async () => "write a note", "/repo", async (id) => sent.push(id))
   bridge.subagent("child")
+  bridge.adopt("child")
+  bridge.adopt("parent")
   bridge.idle("child")
   bridge.idle("parent")
   await bridge.flush()
@@ -344,6 +359,8 @@ function v2Context(events: any[] = [
   const hooks: Record<string, (event: any) => any> = {}
   const servers: Record<string, any> = {}
   const synthetic: any[] = []
+  let emit = () => {}
+  const emitted = new Promise<void>((resolve) => (emit = resolve))
   const ctx = {
     location: { directory: "/repo" },
     mcp: { transform: async (fn: any) => fn({ set: (name: string, config: any) => (servers[name] = config) }) },
@@ -354,11 +371,12 @@ function v2Context(events: any[] = [
     tool: { hook: async (name: string, fn: any) => void (hooks[`tool.${name}`] = fn) },
     event: {
       subscribe: async function* () {
+        await emitted
         yield* events
       },
     },
   }
-  return { ctx, hooks, servers, synthetic }
+  return { ctx, hooks, servers, synthetic, emit }
 }
 
 test("V2 registers every hook and the MCP server", async () => {
@@ -375,29 +393,51 @@ test("V2 registers every hook and the MCP server", async () => {
 })
 
 test("V2 asks for the note with a synthetic message, and not from a subagent", async () => {
-  const { ctx, synthetic } = v2Context([
+  const { ctx, hooks, synthetic, emit } = v2Context([
     { type: "session.created", data: { sessionID: "s1" } },
     { type: "session.created", data: { sessionID: "s2", parentID: "s1" } },
     { type: "session.idle", data: { sessionID: "s2" } },
     { type: "session.idle", data: { sessionID: "s1" } },
   ])
   const stop = await setupV2(ctx, async (event) => (event === "stop" ? "write a note" : ""), launch)
+  await hooks.prompt({ sessionID: "s1", prompt: { text: "fix the build" } })
+  await hooks["tool.execute.after"]({ sessionID: "s2", tool: "bash", input: { command: "ls" }, status: "completed", result: {} })
+  emit()
   await new Promise((resolve) => setImmediate(resolve))
   await stop()
   assert.deepEqual(synthetic, [{ sessionID: "s1", text: "write a note" }])
 })
 
-test("V2 treats a finished run as a stop", async () => {
-  const { ctx } = v2Context([{ type: "session.execution.succeeded", data: { sessionID: "s1" } }])
-  const { run, calls } = fake()
-  const stop = await setupV2(ctx, run, launch)
+test("V2 leaves alone a session it was given no prompt for, which is one of another project", async () => {
+  const { ctx, synthetic, emit } = v2Context([
+    { type: "session.created", data: { sessionID: "theirs" } },
+    { type: "session.compaction.ended", data: { sessionID: "theirs", summary: "they use tox" } },
+    { type: "session.execution.succeeded", data: { sessionID: "theirs" } },
+    { type: "session.idle", data: { sessionID: "theirs" } },
+    { type: "session.deleted", data: { sessionID: "theirs" } },
+  ])
+  const calls: string[] = []
+  const stop = await setupV2(ctx, async (event) => (calls.push(event), "write a note"), launch)
+  emit()
   await new Promise((resolve) => setImmediate(resolve))
   await stop()
-  assert.deepEqual(calls.map((c) => c[0]), ["stop"])
+  assert.deepEqual(calls, [])
+  assert.deepEqual(synthetic, [])
+})
+
+test("V2 treats a finished run as a stop", async () => {
+  const { ctx, hooks, emit } = v2Context([{ type: "session.execution.succeeded", data: { sessionID: "s1" } }])
+  const { run, calls } = fake()
+  const stop = await setupV2(ctx, run, launch)
+  await hooks.prompt({ sessionID: "s1", prompt: { text: "fix the build" } })
+  emit()
+  await new Promise((resolve) => setImmediate(resolve))
+  await stop()
+  assert.deepEqual(calls.map((c) => c[0]).sort(), ["prompt", "session_start", "stop"])
 })
 
 test("a V2 session flows through prompt, context, tools and idle", async () => {
-  const { ctx, hooks } = v2Context()
+  const { ctx, hooks, emit } = v2Context()
   const { run, calls } = fake()
   const stop = await setupV2(ctx, run, launch)
   await hooks.prompt({ sessionID: "s1", prompt: { text: "how do I deploy?" } })
@@ -406,6 +446,7 @@ test("a V2 session flows through prompt, context, tools and idle", async () => {
   assert.deepEqual(request.system, [{ type: "text", text: "note about tests" }])
   await hooks["tool.execute.after"]({ sessionID: "s1", tool: "bash", input: { command: "ls" }, status: "completed", result: {} })
   await hooks["tool.execute.after"]({ sessionID: "s1", tool: "bash", input: {}, status: "error", error: {} })
+  emit()
   await new Promise((resolve) => setImmediate(resolve))
   await stop()
   const names = calls.map((c) => c[0])
