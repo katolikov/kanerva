@@ -1,28 +1,28 @@
 {
  "meta": {
   "experiment": "whether a real agent that is asked for new work brings in the results of earlier work",
-  "commit": "88532bc76039",
+  "commit": "9f8ba92e6b69",
   "baseline": "v0.8.1",
   "agent": "2.1.339 (Claude Code)",
   "model": "claude-haiku-5-5",
   "sessions_per_case": 10,
-  "cost_usd": 0.38,
-  "seconds": 215
+  "cost_usd": 0.4,
+  "seconds": 229
  },
  "new work": {
   "baseline": {
    "a benchmark": {
     "sessions": 10,
     "failed": 0,
-    "earlier_in_report": 3,
+    "earlier_in_report": 2,
     "earlier_in_reply": 8,
-    "fresh_in_report": 6
+    "fresh_in_report": 7
    },
    "a research session": {
     "sessions": 10,
     "failed": 0,
-    "earlier_in_report": 5,
-    "earlier_in_reply": 8,
+    "earlier_in_report": 6,
+    "earlier_in_reply": 9,
     "fresh_in_report": 10
    },
    "a comparison": {
@@ -36,8 +36,8 @@
     "sessions": 30,
     "failed": 0,
     "earlier_in_report": 18,
-    "earlier_in_reply": 26,
-    "fresh_in_report": 26
+    "earlier_in_reply": 27,
+    "fresh_in_report": 27
    }
   },
   "current": {
@@ -46,7 +46,7 @@
     "failed": 0,
     "earlier_in_report": 0,
     "earlier_in_reply": 0,
-    "fresh_in_report": 8
+    "fresh_in_report": 10
    },
    "a research session": {
     "sessions": 10,
@@ -67,7 +67,7 @@
     "failed": 0,
     "earlier_in_report": 10,
     "earlier_in_reply": 10,
-    "fresh_in_report": 28
+    "fresh_in_report": 30
    }
   }
  }
