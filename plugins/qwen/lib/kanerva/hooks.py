@@ -16,7 +16,8 @@ from dataclasses import replace
 
 from . import guide
 from .consolidate import consolidate
-from .intent import corrects, wants_fresh, wants_pause, wants_resume
+from .findings import is_finding
+from .intent import asks_new_work, corrects, wants_fresh, wants_pause, wants_resume
 from .learning import GATE_WINDOW, Tuning, learning_on, tuning
 from .memory import Memory, open_store
 from .paths import project_root
@@ -59,9 +60,10 @@ FRESH_NOTICE = (
 )
 HOW_TO = (
     "How to use this memory: before you read or search the project for how something is done here, call memory_search. A "
-    "note is a lead and its data may be out of date, so check it against the code or a fresh source before you use it. Fix a "
-    "note that proves wrong with memory_edit or memory_forget, and save what a later session will need with "
-    "memory_remember. If the user wants a clean session, call memory_pause."
+    "note is a lead, so check it against the code before you rely on it. For a new benchmark, measurement or research, "
+    "produce the results fresh and leave earlier results out unless the user asks for them. Fix a note that proves wrong "
+    "with memory_edit or memory_forget, and save what a later session will need with memory_remember. If the user wants a "
+    "clean session, call memory_pause."
 )
 START_QUERY = "project conventions decisions commands architecture bugs"  # what a session is given before it has asked anything
 START_SLACK_SECONDS = 30.0  # a host can run the hook of a session's start beside the hook of its first prompt, in either order
@@ -176,11 +178,20 @@ def format_context(result, header: str) -> str:
 
 def _inject(
     mem: Memory, session: str, query: str, scope: str, budget: int, header: str, gated: bool = False, opening: bool = False, skip: tuple = (),
+    findings: bool = True,
 ) -> tuple[str, list[int]]:
-    """The notes a query brings, as text for the host, and their ids. ``skip`` names notes the session is being given anyway."""
+    """The notes a query brings, as text for the host, and their ids.
+
+    ``skip`` names notes the session is being given anyway. Without ``findings``, notes that record what earlier work
+    measured or found stay out: they are history, and an agent that sees them carries them into work it was asked to do anew.
+    """
     result = mem.retrieve(query, budget - mem.count_tokens(header), scope=scope, min_weight=MIN_WEIGHT, gated=gated)
+    chosen = len(result.items)
     if opening:  # with no prompt to go on, a list of edited files only repeats the git log
         result.items = [item for item in result.items if not item.text.startswith("Edited ") and item.id not in skip]
+    if not findings:
+        result.items = [item for item in result.items if not is_finding(item.text)]
+    if len(result.items) < chosen:
         if result.retrieval_id is not None and not mem.narrow_retrieval(result.retrieval_id, [item.id for item in result.items]):
             result.retrieval_id = None
     if result.retrieval_id is not None:
@@ -196,7 +207,7 @@ def opening_notes(mem: Memory, session: str, scope: str, source: str, skip: tupl
     """
     how = HOW_TO if GUIDE and mem.count_tokens(HOW_TO) <= SESSION_BUDGET and has_notes(mem, scope) else ""
     budget = SESSION_BUDGET - (mem.count_tokens(how) if how else 0)
-    notes = _inject(mem, session, START_QUERY, scope, budget, start_header(source), opening=True, skip=skip)[0]
+    notes = _inject(mem, session, START_QUERY, scope, budget, start_header(source), opening=True, skip=skip, findings=False)[0]
     return "\n".join(part for part in (how, notes) if part)
 
 
@@ -361,6 +372,7 @@ def file_notes(mem: Memory, session: str, scope: str, cwd: str | None, paths: li
     """
     if FILE_BUDGET <= 0:
         return ""
+    new_work = mem.asked_new_work(scope, session)  # the prompt this file is opened for
     lines: list[str] = []
     row = mem.db.execute("SELECT coalesce(sum(tokens), 0) AS spent FROM session_files WHERE session = ?", (session,)).fetchone()
     spent = row["spent"]
@@ -376,6 +388,8 @@ def file_notes(mem: Memory, session: str, scope: str, cwd: str | None, paths: li
             continue
         budget = min(FILE_BUDGET, FILE_SESSION_BUDGET - spent)
         items = mem.about_file(name, budget, scope, seen) if budget > 0 else []
+        if new_work:
+            items = [item for item in items if not is_finding(item.text)]
         tokens = sum(item.tokens + mem.config.item_overhead for item in items)
         mem.db.execute("INSERT INTO session_files VALUES (?, ?, ?, ?, ?)",
                        (session, name, time.time(), tokens, json.dumps([item.id for item in items])))
@@ -444,8 +458,9 @@ def on_prompt(mem: Memory, session: str, scope: str, prompt: str, with_start: bo
     A slash command is the host's own and gives nothing to search by, so it brings the opening notes at most. What follows
     its name is still the user's, and can ask for a session without memory.
     """
+    new_work = asks_new_work(prompt)
     mem.settle_pause_request(scope, session, since=time.time() - PAUSE_REQUEST_SECONDS)
-    mem.saw_prompt(scope, session)
+    mem.saw_prompt(scope, session, new_work=new_work)
     off = mem.paused(session)
     if wants_pause(prompt):
         mem.set_pause(session, True)
@@ -461,7 +476,7 @@ def on_prompt(mem: Memory, session: str, scope: str, prompt: str, with_start: bo
     source = start_due(mem, session) if with_start else None
     if prompt.lstrip().startswith("/") or len(prompt.strip()) < MIN_PROMPT_CHARS:
         return opening_notes(mem, session, scope, source) if source else ""
-    notes, ids = _inject(mem, session, prompt, scope, PROMPT_BUDGET, prompt_header(), GATE)
+    notes, ids = _inject(mem, session, prompt, scope, PROMPT_BUDGET, prompt_header(), GATE, findings=not new_work)
     opening = opening_notes(mem, session, scope, source, tuple(ids)) if source else ""
     return "\n".join(part for part in (opening, notes, correction_hint(mem, scope, prompt)) if part)[:MAX_CONTEXT_CHARS]
 

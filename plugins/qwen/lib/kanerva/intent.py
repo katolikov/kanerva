@@ -1,4 +1,4 @@
-"""What a prompt says about memory itself: to leave it out of the session, to bring it back, or that a fact was wrong.
+"""What a prompt says about memory: to leave it out of the session, to bring it back, that a fact was wrong, or that it asks for new work.
 
 A phrase that names memory, notes or Kanerva decides at once. In code a word such as memory mostly means RAM, so a phrase
 must also end where it stands: `don't use memory for this` asks for a session without notes, and `don't use memory-mapped
@@ -67,6 +67,23 @@ _FRESH = re.compile(
     re.I,
 )
 
+# Work whose result is wanted new, and words that ask instead for what earlier work gave or for how the work is done here.
+_NEW_WORK = re.compile(
+    r"\b(?:benchmark\w*|measur(?:e|es|ed|ing|ements?)|profil(?:e|es|ed|ing)|evaluat\w+|experiment\w*|research\w*|investigat\w+|survey\w*"
+    r"|stud(?:y|ies|ied|ying)|analy[sz](?:e|es|ed|ing|is)|ablat\w+)\b",
+    re.I,
+)
+_LOOKS_BACK = re.compile(
+    r"\b(?:previous\w*|earlier|prior|baseline\w*|histor\w+|regress\w+|trend\w*|(?:than|as|from|did) before|in the past"
+    r"|past (?:runs?|results?|benchmarks?|work|research|experiments?|measurements?)"
+    r"|last (?:time|run|week|month|year|one|benchmark\w*|results?|experiment\w*|research|measurements?)"
+    r"|memory says|your memory|notes? (?:say|says|said)|kanerva|remember\w*|recall(?:ed|s)?|did we|have we|we already)\b"
+    # a question about the project, where a sentence opens
+    r"|(?:^|[.!?:]\s+)[\"'\s]*(?:how (?:do|did|does|should|can|could|would) (?:we|i|you|one)|what(?:'s| is| are| was| were| did| do| does)"
+    r"|where (?:is|are|do|does|did)|which (?:command|script|file))\b",
+    re.I,
+)
+
 _SAID = r"(?:date|year|day|version|number|name|path|command|value|url|link|figure|price|fact|note|memory|answer|info|information|data)"
 
 _CORRECTS = re.compile(
@@ -105,6 +122,12 @@ def wants_resume(prompt: str) -> bool:
 def wants_fresh(prompt: str) -> bool:
     """Whether the prompt asks for a fresh start in words that may or may not be about memory."""
     return _FRESH.search(_own_words(prompt)) is not None
+
+
+def asks_new_work(prompt: str) -> bool:
+    """Whether the prompt asks for a benchmark, a measurement or research to be done, and not for what an earlier one gave."""
+    words = _own_words(prompt)
+    return _NEW_WORK.search(words) is not None and _LOOKS_BACK.search(words) is None
 
 
 def corrects(prompt: str) -> bool:

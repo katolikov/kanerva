@@ -89,7 +89,7 @@ FIRST = {
         "a known problem": ("One test keeps failing for me now and then. Is that a known thing here? Answer in one line.", ("test_retry_backoff", "under load")),
     },
     "quiet": {"KANERVA_GATE_SHIFT": "50", "KANERVA_SESSION_BUDGET": "1"},  # no note arrives on its own, and nothing else
-    "lines": {"KANERVA_SESSION_BUDGET": "110"},  # room for the lines on how to use memory, and for no note beside them
+    "lines": {"KANERVA_SESSION_BUDGET": "130"},  # room for the lines on how to use memory, and for no note beside them
 }
 
 

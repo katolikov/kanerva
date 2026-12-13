@@ -124,9 +124,22 @@ In 15 real Claude Code sessions that asked for this in three wordings, a session
 
 A session without memory still saves what it learns. On Claude Code, Codex, Copilot CLI, Gemini CLI, Qwen Code, Devin, Kiro and Hermes the notes of a session's start arrive with its first prompt, so a session that opens with such a request sees none. OpenCode, OpenClaw, Pi, Cline and Amp drop the notes they hold for the session. Cursor gives those notes at the start, and its agent is told to disregard them. Antigravity has no hook on prompts, so there the agent has to call `memory_pause` itself.
 
+### New work from new results
+
+A note that holds what an earlier benchmark, measurement or piece of research gave is history. An agent that is asked for the same kind of work again, and sees those numbers, tends to carry them into the new result. So such notes are kept out of work that is asked to be done anew:
+
+- The notes of a session's start hold none of them.
+- A prompt that asks for a benchmark, a measurement or research, and says nothing of earlier runs, gets the notes on how the work is done here and not the results of the last time. `memory_search` follows the same rule while that prompt is being served, and says how many notes it left out.
+- A prompt that looks back, such as `compare with the previous run` or `what did the last benchmark show?`, gets them as before.
+- What one project measured or found is saved in that project, also when the agent asks to save it for all of them.
+
+`kanerva explain "<prompt>"` marks the notes a prompt leaves out for this reason, and `kanerva doctor` counts the notes that hold results. The rule goes by the wording of a note and of a prompt, in English, so your agent is also told to produce the results of new work fresh.
+
+A new project that still sees the notes of an old one shares its memory: it is a folder inside the same git repository, a copy or a clone with the same `origin`, or the notes were saved as `global`. Run `kanerva doctor` in the new folder: it names the project the folder belongs to, and counts its notes and the global ones.
+
 ### How your agent learns to use it
 
-Your agent is told without any setup. A few lines come with the notes of a session's start: ask memory before you read or search the project, check a note's data against the code or a fresh source before you use it, fix a note that proves wrong, and call `memory_pause` when the user wants a clean session. The lines come out of the session budget and only in a project that has notes, and `KANERVA_GUIDE=0` leaves them out. An agent that has only the tools is told the same by the MCP server.
+Your agent is told without any setup. A few lines come with the notes of a session's start: ask memory before you read or search the project, check a note against the code before you rely on it, produce the results of new work fresh, fix a note that proves wrong, and call `memory_pause` when the user wants a clean session. The lines come out of the session budget and only in a project that has notes, and `KANERVA_GUIDE=0` leaves them out. An agent that has only the tools is told the same by the MCP server.
 
 [`USAGE.md`](USAGE.md) says it at length on one page. Nothing needs it, and it is there for an instruction file if you want it in one. Kanerva keeps a current copy in `~/.kanerva`:
 
