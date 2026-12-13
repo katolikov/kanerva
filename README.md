@@ -14,7 +14,7 @@ Coding agents start every session from zero. You explain the test command again,
 **Kanerva gives your agent long-term memory that runs on your machine, makes no LLM calls, and injects only what the current step needs, under a hard token budget.**
 
 - **Small context.** You set the budget in tokens, and Kanerva picks the set of notes worth the most per token. Plugins estimate tokens instead of counting them exactly, so treat the limit as close, not exact.
-- **Facts stay current.** Give a fact a key, or write a near-identical note, and the new version replaces the old one. Without a key, `memory_remember` shows your agent the similar notes, and it can retire one with `memory_forget` and `replaced_by`. Old versions stay in history, and every note shows the day it was written beside today's date, newest first.
+- **Facts stay current.** Give a fact a key, or write a near-identical note, and the new version replaces the old one. Without a key, `memory_remember` shows your agent the similar notes, and it can retire one with `memory_forget` and `replaced_by`. Old versions stay in history, and every note shows the day it was written, newest first.
 - **Quiet when it has nothing.** A gate skips prompts the store looks unable to answer, so unrelated work gets no notes.
 - **Out of the way when you say so.** Ask for a session without memory, in your own words or with `kanerva off`, and no note reaches it.
 - **Notes about the file at hand.** When a session first opens a file, the notes that name it come along.
@@ -126,7 +126,7 @@ A session without memory still saves what it learns. On Claude Code, Codex, Copi
 
 ### How your agent learns to use it
 
-Your agent is told without any setup. A few lines come with the notes of a session's start: ask memory before you read or search the project, check a note against the code, take today's date and versions from the present, fix a note that proves wrong, and call `memory_pause` when the user wants a clean session. The lines come out of the session budget and only in a project that has notes, and `KANERVA_GUIDE=0` leaves them out. An agent that has only the tools is told the same by the MCP server.
+Your agent is told without any setup. A few lines come with the notes of a session's start: ask memory before you read or search the project, check a note's data against the code or a fresh source before you use it, fix a note that proves wrong, and call `memory_pause` when the user wants a clean session. The lines come out of the session budget and only in a project that has notes, and `KANERVA_GUIDE=0` leaves them out. An agent that has only the tools is told the same by the MCP server.
 
 [`USAGE.md`](USAGE.md) says it at length on one page. Nothing needs it, and it is there for an instruction file if you want it in one. Kanerva keeps a current copy in `~/.kanerva`:
 

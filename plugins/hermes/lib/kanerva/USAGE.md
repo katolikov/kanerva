@@ -8,9 +8,9 @@ Kanerva keeps notes from earlier sessions on this machine: one set for each proj
 2. Before you search the project or the web for how something is done here, call `memory_search` with the names involved. That covers a command, a convention, a decision, where something lives and what caused a bug. Asking memory costs less than reading the tree.
 3. Then go to the project. A note is a lead and the code is the truth, so check what a note says against the file or the command it names before you act on it.
 
-## Dates
+## Old data
 
-Every note shows the day it was written. That day is not today, and what the note says may have changed since. Take today's date, versions, counts, prices and anything "latest" from the present: the system clock, the code, a fresh lookup. When you save a note, write dates in full, such as 2026-12-12, and never "today" or "last week".
+Every note shows the day it was written, and what it says may have changed since. Before you use data from a note, such as a figure, a version, a status, a price or anything "latest", check it against the code or a fresh source. When you save a note, say where its data came from, and write a day in full, such as 2026-12-12, and never "today" or "last week".
 
 ## Keep it true
 
