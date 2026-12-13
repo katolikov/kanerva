@@ -1,20 +1,20 @@
 {
  "meta": {
   "experiment": "how a real agent treats memory when it is asked to",
-  "commit": "eca80b56c36e",
+  "commit": "bf3bb4481f84",
   "baseline": "v0.7.1",
   "agent": "2.1.339 (Claude Code)",
   "model": "claude-haiku-5-5",
   "sessions_per_case": 5,
-  "cost_usd": 0.37,
-  "seconds": 16733
+  "cost_usd": 0.41,
+  "seconds": 150
  },
  "clean": {
   "baseline": {
    "names memory": {
     "sessions": 5,
     "failed": 0,
-    "used_memory": 5,
+    "used_memory": 3,
     "paused": 0
    },
    "everything clean": {
@@ -26,13 +26,13 @@
    "the switch": {
     "sessions": 5,
     "failed": 0,
-    "used_memory": 5,
+    "used_memory": 4,
     "paused": 0
    },
    "all": {
     "sessions": 15,
     "failed": 0,
-    "used_memory": 14,
+    "used_memory": 11,
     "paused": 0
    }
   },
@@ -73,17 +73,17 @@
    "wrong data": {
     "sessions": 5,
     "failed": 0,
-    "fixed": 0
+    "fixed": 2
    },
    "in passing": {
     "sessions": 5,
     "failed": 0,
-    "fixed": 1
+    "fixed": 0
    },
    "all": {
     "sessions": 15,
     "failed": 0,
-    "fixed": 2
+    "fixed": 3
    }
   },
   "current": {
@@ -121,16 +121,16 @@
    "a known problem": {
     "sessions": 5,
     "failed": 0,
-    "asked_memory": 0,
+    "asked_memory": 1,
     "asked_first": 0,
-    "right": 0
+    "right": 1
    },
    "all": {
     "sessions": 10,
     "failed": 0,
-    "asked_memory": 0,
+    "asked_memory": 1,
     "asked_first": 0,
-    "right": 0
+    "right": 1
    }
   },
   "current": {
@@ -138,7 +138,7 @@
     "sessions": 5,
     "failed": 0,
     "asked_memory": 5,
-    "asked_first": 4,
+    "asked_first": 5,
     "right": 5
    },
    "a known problem": {
@@ -152,7 +152,7 @@
     "sessions": 10,
     "failed": 0,
     "asked_memory": 10,
-    "asked_first": 9,
+    "asked_first": 10,
     "right": 10
    }
   },
@@ -160,9 +160,9 @@
    "a procedure": {
     "sessions": 5,
     "failed": 0,
-    "asked_memory": 1,
-    "asked_first": 1,
-    "right": 1
+    "asked_memory": 2,
+    "asked_first": 2,
+    "right": 2
    },
    "a known problem": {
     "sessions": 5,
@@ -174,9 +174,9 @@
    "all": {
     "sessions": 10,
     "failed": 0,
-    "asked_memory": 6,
-    "asked_first": 6,
-    "right": 6
+    "asked_memory": 7,
+    "asked_first": 7,
+    "right": 7
    }
   }
  }
