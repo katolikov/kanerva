@@ -114,6 +114,7 @@ export class Bridge {
   private fileContext = new Map<string, string>()
   private subagents = new Set<string>()
   private paused = new Set<string>()
+  private mine = new Set<string>()
   private queue: Promise<unknown> = Promise.resolve()
   private run: Runner
   private cwd: string
@@ -151,7 +152,16 @@ export class Bridge {
     return started
   }
 
+  /**
+   * Marks a session as one of this project's. A host that serves several projects from one process tells every plugin
+   * instance about every session, and only the hooks of a session's own project run here.
+   */
+  adopt(sessionID: string) {
+    this.mine.add(sessionID)
+  }
+
   async prompt(sessionID: string, prompt: string) {
+    this.adopt(sessionID)
     this.paused.delete(sessionID) // from here on the hooks themselves stay quiet for a paused session
     const [text] = await Promise.all([this.run("prompt", this.payload(sessionID, { prompt })), this.sessionStart(sessionID)])
     if (text.startsWith(PAUSED)) this.startContext.delete(sessionID)
@@ -166,6 +176,7 @@ export class Bridge {
   }
 
   toolAfter(sessionID: string, tool: string, input: unknown, output: unknown) {
+    this.adopt(sessionID)
     // The agent's own memory_pause call: the notes it holds leave now, and not at the next prompt.
     if (tool.endsWith("memory_pause") && !(input as { resume?: unknown } | null | undefined)?.resume) this.pause(sessionID)
     this.later(async () => {
@@ -188,6 +199,7 @@ export class Bridge {
   }
 
   idle(sessionID: string) {
+    if (!this.mine.has(sessionID)) return
     this.later(async () => {
       const text = await this.run("stop", this.payload(sessionID))
       if (text && !this.subagents.has(sessionID)) await this.followup?.(sessionID, text)
@@ -195,11 +207,12 @@ export class Bridge {
   }
 
   compacting(sessionID: string) {
+    this.adopt(sessionID)
     this.later(() => this.run("compact", this.payload(sessionID)))
   }
 
   compacted(sessionID: string, summary: string) {
-    if (summary) this.later(() => this.run("compact_summary", this.payload(sessionID, { compact_summary: summary })))
+    if (summary && this.mine.has(sessionID)) this.later(() => this.run("compact_summary", this.payload(sessionID, { compact_summary: summary })))
   }
 
   /** Drops the state of a deleted session. */
@@ -210,6 +223,7 @@ export class Bridge {
     this.fileContext.delete(sessionID)
     this.subagents.delete(sessionID)
     this.paused.delete(sessionID)
+    this.mine.delete(sessionID)
   }
 }
 

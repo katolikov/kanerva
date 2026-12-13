@@ -32,6 +32,7 @@ Or point your config at a checkout:
 - **Automatic capture.** Edits, test commands and compaction summaries are stored as you work. Secrets are redacted first.
 - **A session without memory.** Ask for one in a prompt, with `kanerva off` or in your own words, and the notes held for the session are dropped at once. `kanerva on` brings them back. See the [main README](../../README.md#a-session-without-memory).
 - **New work from new results.** A prompt that asks for a benchmark, a measurement or research gets the notes on how the work is done here, and not the results of the last time. See the [main README](../../README.md#new-work-from-new-results).
+- **One memory a project.** OpenCode 2 serves every project from one background service, and tells each project's plugin about the sessions of all of them. The plugin acts on the sessions of its own project and on no others. Run on 2.2.4 with two projects under one service.
 - **Ten tools.** `memory_search`, `memory_remember`, `memory_expand`, `memory_edit`, `memory_forget`, `memory_restore`, `memory_feedback`, `memory_pause`, `memory_maintain` and `memory_stats` are available to the model with no MCP setup.
 
 ## How the model learns to use it
