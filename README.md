@@ -135,7 +135,7 @@ A note that holds what an earlier benchmark, measurement or piece of research ga
 
 `kanerva explain "<prompt>"` marks the notes a prompt leaves out for this reason, and `kanerva doctor` counts the notes that hold results. The rule goes by the wording of a note and of a prompt, in English, so your agent is also told to produce the results of new work fresh.
 
-In real Claude Code sessions whose memory held the results of an earlier benchmark and of earlier research, a request for a new benchmark or for a research session put those results into the new report in 8 of 20 sessions on 0.8.1, and named them in the reply in 16 of 20. On this version it was none of 20 for both. Asked to compare with the earlier results, the agent gave them in 10 of 10 sessions on both versions. These are ten sessions a case with a small model, from [`experiments/agent_new_work.py`](experiments/agent_new_work.py).
+In real Claude Code sessions whose memory held the results of an earlier benchmark and of earlier research, a request for a new benchmark or for a research session put those results into the new report in 8 of 20 sessions on 0.8.1, and named them in the reply in 17 of 20. On this version it was none of 20 for both. Asked to compare with the earlier results, the agent gave them in 10 of 10 sessions on both versions. These are ten sessions a case with a small model, from [`experiments/agent_new_work.py`](experiments/agent_new_work.py).
 
 A new project that still sees the notes of an old one shares its memory: it is a folder inside the same git repository, a copy or a clone with the same `origin`, or the notes were saved as `global`. Run `kanerva doctor` in the new folder: it names the project the folder belongs to, and counts its notes and the global ones.
 
