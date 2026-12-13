@@ -120,6 +120,8 @@ Fresh research, a second opinion or a demo should start from nothing. Say so in 
 - Other words for a fresh start, such as `from scratch`, can also mean a rewrite. That prompt gets no notes, and your agent is asked which it is. It has the `memory_pause` tool to keep memory out of the whole session.
 - `kanerva on` in a prompt brings memory back, and `KANERVA_INJECT=0` keeps notes out of every session.
 
+In 15 real Claude Code sessions that asked for this in three wordings, a session on 0.7.1 still used what a note said in 14, and a session on this version in none.
+
 A session without memory still saves what it learns. On Claude Code, Codex, Copilot CLI, Gemini CLI, Qwen Code, Devin, Kiro and Hermes the notes of a session's start arrive with its first prompt, so a session that opens with such a request sees none. OpenCode, OpenClaw, Pi, Cline and Amp drop the notes they hold for the session. Cursor gives those notes at the start, and its agent is told to disregard them. Antigravity has no hook on prompts, so there the agent has to call `memory_pause` itself.
 
 ### How your agent learns to use it
@@ -139,6 +141,8 @@ That line works in `CLAUDE.md`, and in an `AGENTS.md` that Claude Code reads. Op
 ```
 
 `kanerva usage` prints the page, and `kanerva usage --path` says where the copy is kept.
+
+In real sessions where no note was injected and a question in plain words had its answer in a note and not in the code, the agent asked memory in 10 of 10 with the lines, in 6 of 10 without them, and in none on 0.7.1. Told that data from a note was wrong, it fixed the note in 15 of 15 sessions, against 2 of 15 on 0.7.1. These are five sessions a case with a small model, from [`experiments/agent_conduct.py`](experiments/agent_conduct.py).
 
 ### Bring notes along
 
