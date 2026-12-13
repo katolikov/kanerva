@@ -1,4 +1,4 @@
-"""The dates a session sees: when each note was written, and what day it is."""
+"""The date a session sees on each note: the day it was written, on the clock of this machine."""
 
 import json
 import time
@@ -30,12 +30,11 @@ def test_a_note_shows_the_day_it_was_written_on_this_machines_clock():
     assert Item(7, "text", "semantic", "global", 1, late).written == "2026-11-02"
 
 
-def test_notes_come_with_todays_date_beside_their_own(store):
-    today = time.strftime("%Y-%m-%d")
+def test_the_line_above_the_notes_says_what_their_dates_are(store):
     for context in (hooks.handle("session_start", {"session_id": "s1", "cwd": CWD}),
                     hooks.handle("prompt", {"session_id": "s1", "cwd": CWD, "prompt": "how do I run the test suite?"})):
         header, *notes = [line for line in context.splitlines() if line != hooks.HOW_TO]
-        assert f"today is {today}" in header and "the day it was written" in header
+        assert header.endswith("the day it was written:")
         assert notes and all(note.split("] ")[0].endswith(" 2026-11-02") for note in notes)
 
 

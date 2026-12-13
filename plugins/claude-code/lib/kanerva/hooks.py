@@ -59,9 +59,9 @@ FRESH_NOTICE = (
 )
 HOW_TO = (
     "How to use this memory: before you read or search the project for how something is done here, call memory_search. A "
-    "note is a lead, so check it against the code, and take today's date, versions and counts from the present. Fix a note "
-    "that proves wrong with memory_edit or memory_forget, and save what a later session will need with memory_remember. If "
-    "the user wants a clean session, call memory_pause."
+    "note is a lead and its data may be out of date, so check it against the code or a fresh source before you use it. Fix a "
+    "note that proves wrong with memory_edit or memory_forget, and save what a later session will need with "
+    "memory_remember. If the user wants a clean session, call memory_pause."
 )
 START_QUERY = "project conventions decisions commands architecture bugs"  # what a session is given before it has asked anything
 START_SLACK_SECONDS = 30.0  # a host can run the hook of a session's start beside the hook of its first prompt, in either order
@@ -157,17 +157,13 @@ def _open(cwd: str | None, embed: bool = True) -> tuple[Memory, str]:
     return mem, scope
 
 
-def today() -> str:
-    return time.strftime("%Y-%m-%d")
-
-
 def start_header(source: str) -> str:
-    """Says what the dates are. A note's date beside no other is easily read as today's, and then written into new work."""
-    return f"{START_HEADER} ({source}), each with its id and the day it was written (today is {today()}):"
+    """Says what the date on each note is: the day it was written, which tells how old its data is."""
+    return f"{START_HEADER} ({source}), each with its id and the day it was written:"
 
 
 def prompt_header() -> str:
-    return f"{PROMPT_HEADER}, each with the day it was written (today is {today()}):"
+    return f"{PROMPT_HEADER}, each with the day it was written:"
 
 
 def format_context(result, header: str) -> str:
