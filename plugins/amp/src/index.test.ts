@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { attach, workspaceOf } from "./index.ts"
+import { ampLaunch, attach, workspaceOf } from "./index.ts"
 
 function host(context = "note about tests") {
   const handlers = new Map<string, Function>()
@@ -40,4 +40,9 @@ test("failed tools report a non-zero exit, cancelled tools are skipped", async (
   await new Promise((resolve) => setTimeout(resolve, 0))
   assert.deepEqual(calls.map((c) => c[0]), ["tool", "stop"])
   assert.deepEqual(calls[0][1].tool_response, { stderr: "failed", exit_code: 1 })
+})
+
+test("the lines on how to call the tools stay out, since Amp gives a plugin none", () => {
+  assert.equal(ampLaunch({ PATH: "" }).environment.KANERVA_GUIDE, "0")
+  assert.equal(ampLaunch({ PATH: "", KANERVA_GUIDE: "1" }).environment.KANERVA_GUIDE, undefined)
 })

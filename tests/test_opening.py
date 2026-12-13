@@ -36,9 +36,46 @@ def event(name, session="s1", **extra):
 def test_the_opening_notes_come_with_the_first_prompt_and_only_with_it(store):
     assert event("session_start", source="startup") == ""
     first = event("prompt", prompt=QUESTION)
-    assert first.startswith(hooks.START_HEADER + " (startup)") and CONVENTION in first and SUITE in first
+    assert first.startswith(hooks.HOW_TO + "\n" + hooks.START_HEADER + " (startup)") and CONVENTION in first and SUITE in first
     second = event("prompt", prompt=QUESTION)
     assert second.startswith(hooks.PROMPT_HEADER) and CONVENTION not in second and SUITE in second
+
+
+def test_the_opening_notes_begin_with_a_few_lines_on_how_to_use_memory(store):
+    event("session_start")
+    first = event("prompt", prompt=QUESTION)
+    assert first.startswith(hooks.HOW_TO + "\n") and first.count(hooks.HOW_TO) == 1
+    assert hooks.HOW_TO not in event("prompt", prompt=QUESTION)
+    assert hooks.handle("session_start", {"session_id": "s2", "cwd": CWD}).startswith(hooks.HOW_TO + "\n")
+
+
+def test_a_project_with_no_notes_is_told_nothing(store):
+    elsewhere = {"session_id": "s1", "cwd": "/tmp/project-y"}
+    assert hooks.handle("session_start", elsewhere) == ""
+    assert hooks.handle("prompt", elsewhere | {"start_with_prompt": True, "prompt": QUESTION}) == ""
+
+
+def test_the_lines_can_be_left_out(store, monkeypatch):
+    monkeypatch.setattr(hooks, "GUIDE", False)
+    event("session_start")
+    first = event("prompt", prompt=QUESTION)
+    assert hooks.HOW_TO not in first and CONVENTION in first
+
+
+def test_the_lines_come_out_of_the_budget_of_the_opening_notes(store):
+    memory = Memory(db_path())
+    for index in range(40):
+        memory.write(f"Project convention {index}: the architecture decisions of module {index} live in docs/adr/{index}.md", scope=project_scope(CWD), kind="semantic")
+    memory.commit()
+    how, header, *notes = hooks.handle("session_start", {"session_id": "s2", "cwd": CWD}).splitlines()
+    spent = memory.count_tokens(how) + memory.count_tokens(header) + sum(memory.count_tokens(note.split("] ", 1)[1]) + memory.config.item_overhead for note in notes)
+    memory.close()
+    assert how == hooks.HOW_TO and notes and spent <= hooks.SESSION_BUDGET
+
+
+def test_a_budget_too_small_for_the_lines_gets_none(store, monkeypatch):
+    monkeypatch.setattr(hooks, "SESSION_BUDGET", 40)
+    assert hooks.HOW_TO not in hooks.handle("session_start", {"session_id": "s2", "cwd": CWD})
 
 
 def test_a_note_the_prompt_brings_is_not_given_twice(store):
@@ -110,7 +147,7 @@ def test_a_session_that_starts_again_gets_them_again(store):
     memory.db.execute("UPDATE session_starts SET opened = ?", (time.time() - 3600,))
     memory.close()
     assert event("session_start", source="resume") == ""
-    assert event("prompt", prompt=QUESTION).startswith(hooks.START_HEADER + " (resume)")
+    assert event("prompt", prompt=QUESTION).startswith(hooks.HOW_TO + "\n" + hooks.START_HEADER + " (resume)")
 
 
 def test_a_host_that_gives_notes_at_the_start_is_left_as_it_was(store):

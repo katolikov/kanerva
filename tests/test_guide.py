@@ -56,10 +56,13 @@ def test_a_folder_that_cannot_be_written_costs_only_the_copy(home, monkeypatch):
     assert hooks.handle("session_start", {"session_id": "s1", "cwd": "/tmp/project-x"}) == ""
 
 
-def test_the_doctor_names_the_copy(home):
-    assert f"Guide     {home / 'USAGE.md'}, for an instruction file to name: `kanerva usage --path` writes it" in doctor.report("/tmp/project-x")
+def test_the_doctor_says_how_the_agent_is_told(home, monkeypatch):
+    lines = "Guide     a few lines with the notes of a session's start"
+    assert f"{lines}, and the whole of it at {home / 'USAGE.md'}, which `kanerva usage --path` writes" in doctor.report("/tmp/project-x")
     guide.keep()
-    assert f"Guide     {home / 'USAGE.md'}, for an instruction file to name\n" in doctor.report("/tmp/project-x") + "\n"
+    assert f"{lines}, and the whole of it at {home / 'USAGE.md'}\n" in doctor.report("/tmp/project-x") + "\n"
+    monkeypatch.setattr(hooks, "GUIDE", False)
+    assert "Guide     no lines with the notes, as KANERVA_GUIDE=0 asks" in doctor.report("/tmp/project-x")
 
 
 def test_the_doctor_says_when_no_session_gets_notes(home, monkeypatch):

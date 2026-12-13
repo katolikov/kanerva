@@ -122,9 +122,11 @@ Fresh research, a second opinion or a demo should start from nothing. Say so in 
 
 A session without memory still saves what it learns. On Claude Code, Codex, Copilot CLI, Gemini CLI, Qwen Code, Devin, Kiro and Hermes the notes of a session's start arrive with its first prompt, so a session that opens with such a request sees none. OpenCode, OpenClaw, Pi, Cline and Amp drop the notes they hold for the session. Cursor gives those notes at the start, and its agent is told to disregard them. Antigravity has no hook on prompts, so there the agent has to call `memory_pause` itself.
 
-### Tell your agent how to use it
+### How your agent learns to use it
 
-[`USAGE.md`](USAGE.md) is one page written for the agent: ask memory before searching the project, check a note against the code, take today's date and versions from the present and not from a note, fix a note that proves wrong, and keep memory out of a session when you ask. Kanerva keeps a current copy in `~/.kanerva`, so one line in your agent's instruction file is enough.
+Your agent is told without any setup. A few lines come with the notes of a session's start: ask memory before you read or search the project, check a note against the code, take today's date and versions from the present, fix a note that proves wrong, and call `memory_pause` when the user wants a clean session. The lines come out of the session budget and only in a project that has notes, and `KANERVA_GUIDE=0` leaves them out. An agent that has only the tools is told the same by the MCP server.
+
+[`USAGE.md`](USAGE.md) says it at length on one page. Nothing needs it, and it is there for an instruction file if you want it in one. Kanerva keeps a current copy in `~/.kanerva`:
 
 ```markdown
 @~/.kanerva/USAGE.md
@@ -136,13 +138,7 @@ That line works in `CLAUDE.md`, and in an `AGENTS.md` that Claude Code reads. Op
 { "instructions": ["~/.kanerva/USAGE.md"] }
 ```
 
-Where an instruction file takes no imports, add the text itself:
-
-```bash
-kanerva usage >> AGENTS.md
-```
-
-`kanerva usage --path` prints where the copy is kept, and writes it if no session has done so yet.
+`kanerva usage` prints the page, and `kanerva usage --path` says where the copy is kept.
 
 ### Bring notes along
 
@@ -212,6 +208,7 @@ Everything is optional.
 | `KANERVA_SESSION_BUDGET` | `400` | Tokens injected at session start. |
 | `KANERVA_FILE_BUDGET` | `150` | Tokens of notes per file. `0` turns file notes off. |
 | `KANERVA_INJECT` | on | `0` gives no session any notes. Notes are still saved, and the `memory_*` tools still answer. |
+| `KANERVA_GUIDE` | on | `0` leaves out the lines that tell your agent how to use memory. |
 | `KANERVA_GATE` | on | `0` injects on every prompt. |
 | `KANERVA_GATE_SHIFT` | `0` | Moves the gate. Below zero it speaks more often, above zero less. `kanerva explain` names the value a prompt needs. |
 | `KANERVA_MIN_WEIGHT` | `0.02` | Skip notes below this estimated probability of being needed. |

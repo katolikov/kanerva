@@ -158,7 +158,8 @@ def report(cwd: str | None = None) -> str:
         "Learning": "off" if mode == "0" else f"{mode}: no verdicts yet" if mode in ("auto", "1") else "verdicts are recorded and nothing acts on them",
         "Wrap-up": "on" if hooks.WRAPUP and not hooks.headless() else "off",
         "Last use": "",
-        "Guide": f"{guide.kept_path()}, for an instruction file to name" + ("" if guide.kept_path().exists() else ": `kanerva usage --path` writes it"),
+        "Guide": ("a few lines with the notes of a session's start" if hooks.GUIDE else "no lines with the notes, as KANERVA_GUIDE=0 asks")
+        + f", and the whole of it at {guide.kept_path()}" + ("" if guide.kept_path().exists() else ", which `kanerva usage --path` writes"),
     }
     if path.exists():
         size = sum(part.stat().st_size for part in path.parent.glob(path.name + "*"))
